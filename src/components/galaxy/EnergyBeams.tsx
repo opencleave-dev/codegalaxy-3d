@@ -1,0 +1,283 @@
+import { useFrame } from '@react-three/fiber'
+import { useEffect, useMemo } from 'react'
+import * as THREE from 'three'
+import { createEnergyBeamMaterial } from '../../shaders/energyBeamShader'
+import type { BlastRadiusResult, DependencyEdge, FileNode, XRayMode } from '../../types/galaxy'
+
+interface EnergyBeamsProps {
+  edges: DependencyEdge[]
+  nodeMap: Record<string, FileNode>
+  xRayMode: XRayMode
+  selectedNodeId: string | null
+  hoveredNodeId: string | null
+  blastRadius: BlastRadiusResult | null
+  languageFilter: string | null
+}
+
+const SEGMENTS_PER_EDGE = 18
+const VERTS_PER_SEG = 4 // 2 crossed orthogonal ribbon strips for 360-deg visibility
+const TRIS_PER_SEG = 4
+const BEAM_HALF_WIDTH = 0.115
+
+export function EnergyBeams({
+  edges,
+  nodeMap,
+  xRayMode,
+  selectedNodeId,
+  hoveredNodeId,
+  blastRadius,
+  languageFilter,
+}: EnergyBeamsProps) {
+  const material = useMemo(() => createEnergyBeamMaterial(), [])
+
+  const validEdges = useMemo(
+    () => edges.filter((e) => Boolean(nodeMap[e.source]) && Boolean(nodeMap[e.target])),
+    [edges, nodeMap],
+  )
+
+  const { geometry, edgeOffsets } = useMemo(() => {
+    const edgeCount = validEdges.length
+    const vertsPerEdge = (SEGMENTS_PER_EDGE + 1) * VERTS_PER_SEG
+    const indicesPerEdge = SEGMENTS_PER_EDGE * TRIS_PER_SEG * 3
+
+    const positions = new Float32Array(edgeCount * vertsPerEdge * 3)
+    const progresses = new Float32Array(edgeCount * vertsPerEdge)
+    const crosses = new Float32Array(edgeCount * vertsPerEdge)
+    const colors = new Float32Array(edgeCount * vertsPerEdge * 3)
+    const seeds = new Float32Array(edgeCount * vertsPerEdge)
+    const intensities = new Float32Array(edgeCount * vertsPerEdge)
+    const indices = new Uint32Array(edgeCount * indicesPerEdge)
+
+    const p0 = new THREE.Vector3()
+    const p1 = new THREE.Vector3()
+    const mid = new THREE.Vector3()
+    const ctrl = new THREE.Vector3()
+    const chord = new THREE.Vector3()
+    const up = new THREE.Vector3(0, 1, 0)
+    const perpA = new THREE.Vector3()
+    const perpB = new THREE.Vector3()
+    const tangent = new THREE.Vector3()
+    const pt = new THREE.Vector3()
+    const prevPt = new THREE.Vector3()
+    const baseColor = new THREE.Color()
+
+    const offsets: Array<{ startVert: number; vertCount: number }> = []
+
+    for (let eIdx = 0; eIdx < edgeCount; eIdx++) {
+      const edge = validEdges[eIdx]
+      const importer = nodeMap[edge.source]
+      const provider = nodeMap[edge.target]
+
+      // Data flows FROM imported provider (p0, progress=0) -> importer consumer (p1, progress=1)
+      p0.set(provider.position[0], provider.position[1], provider.position[2])
+      p1.set(importer.position[0], importer.position[1], importer.position[2])
+
+      chord.subVectors(p1, p0)
+      const dist = Math.max(0.5, chord.length())
+      mid.addVectors(p0, p1).multiplyScalar(0.5)
+
+      perpA.crossVectors(chord, up)
+      if (perpA.lengthSq() < 0.001) {
+        perpA.set(1, 0, 0)
+      }
+      perpA.normalize()
+
+      const swirlSign = eIdx % 2 === 0 ? 1 : -1
+      const arcHeight = Math.min(7.5, dist * 0.22)
+      ctrl.copy(mid).addScaledVector(perpA, swirlSign * arcHeight * 0.65)
+      ctrl.y += arcHeight * 0.55
+
+      baseColor.set(provider.color)
+      const seed = ((eIdx * 0.6180339887) % 1)
+
+      const vBase = eIdx * vertsPerEdge
+      const iBase = eIdx * indicesPerEdge
+      offsets.push({ startVert: vBase, vertCount: vertsPerEdge })
+
+      for (let s = 0; s <= SEGMENTS_PER_EDGE; s++) {
+        const t = s / SEGMENTS_PER_EDGE
+        const inv = 1 - t
+
+        // Quadratic Bezier point
+        pt.set(
+          inv * inv * p0.x + 2 * inv * t * ctrl.x + t * t * p1.x,
+          inv * inv * p0.y + 2 * inv * t * ctrl.y + t * t * p1.y,
+          inv * inv * p0.z + 2 * inv * t * ctrl.z + t * t * p1.z,
+        )
+
+        // Derivative for tangent
+        tangent.set(
+          2 * inv * (ctrl.x - p0.x) + 2 * t * (p1.x - ctrl.x),
+          2 * inv * (ctrl.y - p0.y) + 2 * t * (p1.y - ctrl.y),
+          2 * inv * (ctrl.z - p0.z) + 2 * t * (p1.z - ctrl.z),
+        )
+        if (tangent.lengthSq() < 0.0001) {
+          tangent.subVectors(pt, prevPt)
+        }
+        tangent.normalize()
+        prevPt.copy(pt)
+
+        perpA.crossVectors(tangent, up)
+        if (perpA.lengthSq() < 0.001) {
+          perpA.crossVectors(tangent, new THREE.Vector3(1, 0, 0))
+        }
+        perpA.normalize()
+        perpB.crossVectors(tangent, perpA).normalize()
+
+        const sv = vBase + s * VERTS_PER_SEG
+        const offsets4 = [
+          [-1, perpA],
+          [1, perpA],
+          [-1, perpB],
+          [1, perpB],
+        ] as const
+
+        for (let k = 0; k < 4; k++) {
+          const [sign, axis] = offsets4[k]
+          const vi = sv + k
+          positions[vi * 3] = pt.x + axis.x * sign * BEAM_HALF_WIDTH
+          positions[vi * 3 + 1] = pt.y + axis.y * sign * BEAM_HALF_WIDTH
+          positions[vi * 3 + 2] = pt.z + axis.z * sign * BEAM_HALF_WIDTH
+
+          progresses[vi] = t
+          crosses[vi] = sign
+          colors[vi * 3] = baseColor.r
+          colors[vi * 3 + 1] = baseColor.g
+          colors[vi * 3 + 2] = baseColor.b
+          seeds[vi] = seed
+          intensities[vi] = 0.65
+        }
+
+        if (s < SEGMENTS_PER_EDGE) {
+          const si = iBase + s * TRIS_PER_SEG * 3
+          const a0 = sv
+          const a1 = sv + 1
+          const b0 = sv + 2
+          const b1 = sv + 3
+          const na0 = sv + VERTS_PER_SEG
+          const na1 = sv + VERTS_PER_SEG + 1
+          const nb0 = sv + VERTS_PER_SEG + 2
+          const nb1 = sv + VERTS_PER_SEG + 3
+
+          // Ribbon strip 1
+          indices[si] = a0
+          indices[si + 1] = na0
+          indices[si + 2] = a1
+          indices[si + 3] = a1
+          indices[si + 4] = na0
+          indices[si + 5] = na1
+
+          // Ribbon strip 2
+          indices[si + 6] = b0
+          indices[si + 7] = nb0
+          indices[si + 8] = b1
+          indices[si + 9] = b1
+          indices[si + 10] = nb0
+          indices[si + 11] = nb1
+        }
+      }
+    }
+
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+    geo.setAttribute('aProgress', new THREE.BufferAttribute(progresses, 1))
+    geo.setAttribute('aCross', new THREE.BufferAttribute(crosses, 1))
+    geo.setAttribute('aColor', new THREE.BufferAttribute(colors, 3))
+    geo.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1))
+    geo.setAttribute('aIntensity', new THREE.BufferAttribute(intensities, 1))
+    geo.setIndex(new THREE.BufferAttribute(indices, 1))
+
+    return { geometry: geo, edgeOffsets: offsets }
+  }, [validEdges, nodeMap])
+
+  // Update beam colors and intensities dynamically based on X-Ray mode, selection & filters
+  useEffect(() => {
+    const colorAttr = geometry.getAttribute('aColor') as THREE.BufferAttribute | undefined
+    const intAttr = geometry.getAttribute('aIntensity') as THREE.BufferAttribute | undefined
+    if (!colorAttr || !intAttr || validEdges.length === 0) return
+
+    const colors = colorAttr.array as Float32Array
+    const intensities = intAttr.array as Float32Array
+
+    const cBlastDown = new THREE.Color('#ff4d4d')
+    const cBlastUp = new THREE.Color('#22d3ee')
+    const cHeat = new THREE.Color('#f97316')
+    const cTmp = new THREE.Color()
+
+    const focusId = selectedNodeId || hoveredNodeId
+
+    for (let eIdx = 0; eIdx < validEdges.length; eIdx++) {
+      const edge = validEdges[eIdx]
+      const { startVert, vertCount } = edgeOffsets[eIdx]
+      const provider = nodeMap[edge.target]
+      const importer = nodeMap[edge.source]
+
+      let intensity = 0.92
+      cTmp.set(provider.color)
+
+      if (xRayMode === 'blast' && blastRadius) {
+        if (blastRadius.downstreamEdges.has(edge.id)) {
+          cTmp.copy(cBlastDown)
+          intensity = 2.45
+        } else if (blastRadius.upstreamEdges.has(edge.id)) {
+          cTmp.copy(cBlastUp)
+          intensity = 1.65
+        } else {
+          intensity = 0.05
+        }
+      } else if (xRayMode === 'complexity') {
+        const avgComp = (provider.complexity + importer.complexity) * 0.5
+        cTmp.copy(avgComp > 0.65 ? cHeat : new THREE.Color('#38bdf8'))
+        intensity = avgComp > 0.6 ? 1.55 : 0.28
+      } else if (focusId) {
+        if (edge.source === focusId || edge.target === focusId) {
+          cTmp.set(edge.target === focusId ? '#fb7185' : '#38bdf8')
+          intensity = 2.15
+        } else {
+          intensity = 0.16
+        }
+      } else if (languageFilter) {
+        if (provider.language === languageFilter || importer.language === languageFilter) {
+          intensity = 1.15
+        } else {
+          intensity = 0.08
+        }
+      }
+
+      for (let v = startVert; v < startVert + vertCount; v++) {
+        colors[v * 3] = cTmp.r
+        colors[v * 3 + 1] = cTmp.g
+        colors[v * 3 + 2] = cTmp.b
+        intensities[v] = intensity
+      }
+    }
+
+    colorAttr.needsUpdate = true
+    intAttr.needsUpdate = true
+  }, [
+    geometry,
+    validEdges,
+    edgeOffsets,
+    nodeMap,
+    xRayMode,
+    selectedNodeId,
+    hoveredNodeId,
+    blastRadius,
+    languageFilter,
+  ])
+
+  useEffect(() => {
+    return () => {
+      geometry.dispose()
+      material.dispose()
+    }
+  }, [geometry, material])
+
+  useFrame((state) => {
+    material.uniforms.uTime.value = state.clock.elapsedTime
+  })
+
+  if (validEdges.length === 0) return null
+
+  return <mesh geometry={geometry} material={material} frustumCulled={false} renderOrder={2} />
+}

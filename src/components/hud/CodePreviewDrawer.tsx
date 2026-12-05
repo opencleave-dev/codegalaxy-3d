@@ -1,0 +1,220 @@
+import { AnimatePresence, motion } from 'framer-motion'
+import hljs from 'highlight.js'
+import { Check, Copy, Crosshair, GitFork, Radar, X } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import type { BlastRadiusResult, FileNode, XRayMode } from '../../types/galaxy'
+import { formatBytes, formatNumber, getComplexityLabel } from '../../utils/format'
+
+interface CodePreviewDrawerProps {
+  node: FileNode | null
+  blastRadius: BlastRadiusResult | null
+  xRayMode: XRayMode
+  onClose: () => void
+  onTeleportToNode: (id: string) => void
+  onInspectBlastRadius: () => void
+}
+
+const MAX_RENDERED_CHARS = 48_000
+
+export function CodePreviewDrawer({
+  node,
+  blastRadius,
+  xRayMode,
+  onClose,
+  onTeleportToNode,
+  onInspectBlastRadius,
+}: CodePreviewDrawerProps) {
+  const [copied, setCopied] = useState(false)
+
+  const highlightedLines = useMemo(() => {
+    if (!node) return []
+    const truncated =
+      node.content.length > MAX_RENDERED_CHARS
+        ? `${node.content.slice(0, MAX_RENDERED_CHARS)}\n\n// ... preview truncated at 48KB for instant rendering ...`
+        : node.content
+
+    let html = ''
+    try {
+      if (node.hlLang && hljs.getLanguage(node.hlLang)) {
+        html = hljs.highlight(truncated, { language: node.hlLang, ignoreIllegals: true }).value
+      } else {
+        html = hljs.highlightAuto(truncated).value
+      }
+    } catch {
+      html = truncated
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+    }
+    return html.split(/\r?\n/)
+  }, [node])
+
+  const handleCopy = async () => {
+    if (!node) return
+    try {
+      await navigator.clipboard.writeText(node.content)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1600)
+    } catch {
+      // Ignore clipboard denials
+    }
+  }
+
+  return (
+    <AnimatePresence>
+      {node && (
+        <motion.aside
+          key={node.id}
+          initial={{ x: 480, opacity: 0 }}
+          animate={{ x: 0, opacity: 1 }}
+          exit={{ x: 480, opacity: 0 }}
+          transition={{ type: 'spring', stiffness: 290, damping: 28 }}
+          className="fixed bottom-4 right-4 top-20 z-30 flex w-[calc(100vw-2rem)] max-w-[490px] flex-col overflow-hidden rounded-2xl border border-white/15 bg-slate-950/88 shadow-[0_24px_80px_rgba(0,0,0,0.75)] backdrop-blur-2xl"
+        >
+          {/* Header */}
+          <div className="flex items-start justify-between gap-3 border-b border-white/10 px-4 py-3.5">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span
+                  className="h-2.5 w-2.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: node.color, boxShadow: `0 0 10px ${node.color}` }}
+                />
+                <h2 className="truncate font-mono text-sm font-bold text-white">{node.name}</h2>
+                <span className="rounded-md bg-slate-800/90 px-1.5 py-0.5 text-[10px] font-medium text-slate-300">
+                  {node.language}
+                </span>
+              </div>
+              <p className="mt-1 truncate font-mono text-[11px] text-slate-400">{node.id}</p>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={() => onTeleportToNode(node.id)}
+                title="Fly Camera to Node"
+                className="rounded-lg border border-white/10 bg-slate-900/80 p-1.5 text-slate-300 transition hover:border-cyan-400/50 hover:text-cyan-300"
+              >
+                <Crosshair className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleCopy}
+                title="Copy Source Code"
+                className="rounded-lg border border-white/10 bg-slate-900/80 p-1.5 text-slate-300 transition hover:border-white/25 hover:text-white"
+              >
+                {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                title="Close Preview (Esc)"
+                className="rounded-lg border border-white/10 bg-slate-900/80 p-1.5 text-slate-300 transition hover:border-rose-400/40 hover:text-rose-300"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Metrics & Blast Radius Action */}
+          <div className="grid grid-cols-3 gap-2 border-b border-white/10 bg-slate-900/40 px-4 py-2.5 text-[11px]">
+            <div>
+              <div className="text-slate-500">Lines of Code</div>
+              <div className="mt-0.5 font-mono font-semibold text-slate-100">
+                {formatNumber(node.linesOfCode)} <span className="text-slate-500">({formatBytes(node.sizeBytes)})</span>
+              </div>
+            </div>
+            <div>
+              <div className="text-slate-500">Complexity</div>
+              <div className="mt-0.5 flex items-center gap-1.5">
+                <span
+                  className={`inline-flex rounded border px-1.5 py-0.5 text-[10px] font-medium ${getComplexityLabel(node.complexity).badgeClass}`}
+                >
+                  {getComplexityLabel(node.complexity).label}
+                </span>
+              </div>
+            </div>
+            <div className="flex items-center justify-end">
+              <button
+                type="button"
+                onClick={onInspectBlastRadius}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                  xRayMode === 'blast'
+                    ? 'border-rose-400/60 bg-rose-500/25 text-rose-200'
+                    : 'border-rose-500/35 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
+                }`}
+              >
+                <Radar className="h-3.5 w-3.5" />
+                <span>Blast: {blastRadius ? blastRadius.downstream.size : node.importedBy.length}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Dependency Graph Navigation Chips */}
+          {(node.imports.length > 0 || node.importedBy.length > 0) && (
+            <div className="max-h-36 space-y-2 overflow-y-auto border-b border-white/10 px-4 py-2.5 text-[11px]">
+              {node.importedBy.length > 0 && (
+                <div>
+                  <div className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-rose-300/90">
+                    <GitFork className="h-3 w-3" />
+                    Imported By — Breaks on Change ({node.importedBy.length})
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {node.importedBy.map((depId) => (
+                      <button
+                        key={depId}
+                        type="button"
+                        onClick={() => onTeleportToNode(depId)}
+                        className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 font-mono text-[11px] text-rose-200 transition hover:border-rose-400/60 hover:bg-rose-500/20"
+                      >
+                        {depId.split('/').pop()}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {node.imports.length > 0 && (
+                <div>
+                  <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-cyan-300/90">
+                    Imports ({node.imports.length})
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {node.imports.map((impId) => (
+                      <button
+                        key={impId}
+                        type="button"
+                        onClick={() => onTeleportToNode(impId)}
+                        className="rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 font-mono text-[11px] text-cyan-200 transition hover:border-cyan-400/60 hover:bg-cyan-500/20"
+                      >
+                        {impId.split('/').pop()}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Syntax Highlighted Live Code */}
+          <div className="flex-1 overflow-auto bg-[#050914]/90 font-mono text-[12px] leading-relaxed">
+            <table className="w-full border-collapse">
+              <tbody>
+                {highlightedLines.map((lineHtml, idx) => (
+                  <tr key={idx} className="hover:bg-white/[0.03]">
+                    <td className="w-11 select-none border-r border-white/5 px-2.5 py-0.5 text-right text-[11px] text-slate-600">
+                      {idx + 1}
+                    </td>
+                    <td
+                      className="hljs whitespace-pre px-3 py-0.5"
+                      dangerouslySetInnerHTML={{ __html: lineHtml || ' ' }}
+                    />
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </motion.aside>
+      )}
+    </AnimatePresence>
+  )
+}
