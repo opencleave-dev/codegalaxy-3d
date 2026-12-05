@@ -2,12 +2,14 @@ import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { createNebulaShellMaterial } from '../../shaders/fresnelRimShader'
-import type { FolderNebula, XRayMode } from '../../types/galaxy'
+import type { FolderNebula, LayoutMode, XRayMode } from '../../types/galaxy'
 
 interface FolderNebulaeProps {
   folders: FolderNebula[]
   xRayMode: XRayMode
+  layoutMode: LayoutMode
   hasSelection: boolean
+  hasPathTrace: boolean
 }
 
 function createFolderLabelTexture(label: string, colorHex: string, fileCount: number): THREE.CanvasTexture {
@@ -104,12 +106,12 @@ function SingleNebula({ folder, showLabel, dimmed }: SingleNebulaProps) {
     const shellMat = shellMeshRef.current?.material as THREE.ShaderMaterial | undefined
     if (shellMat?.uniforms) {
       shellMat.uniforms.uTime.value = state.clock.elapsedTime
-      const targetOpacity = dimmed ? 0.035 : 0.12
+      const targetOpacity = dimmed ? 0.025 : 0.12
       shellMat.uniforms.uOpacity.value += (targetOpacity - shellMat.uniforms.uOpacity.value) * 0.1
     }
     const lineMat = ringObjRef.current?.material as THREE.LineBasicMaterial | undefined
     if (lineMat) {
-      lineMat.opacity += ((dimmed ? 0.04 : 0.18) - lineMat.opacity) * 0.1
+      lineMat.opacity += ((dimmed ? 0.03 : 0.18) - lineMat.opacity) * 0.1
     }
   })
 
@@ -139,7 +141,13 @@ function SingleNebula({ folder, showLabel, dimmed }: SingleNebulaProps) {
   )
 }
 
-export function FolderNebulae({ folders, xRayMode, hasSelection }: FolderNebulaeProps) {
+export function FolderNebulae({
+  folders,
+  xRayMode,
+  layoutMode,
+  hasSelection,
+  hasPathTrace,
+}: FolderNebulaeProps) {
   const topLabelIds = useMemo(() => {
     const sorted = [...folders]
       .filter((f) => f.fileCount >= 2 || folders.length <= 10)
@@ -148,7 +156,7 @@ export function FolderNebulae({ folders, xRayMode, hasSelection }: FolderNebulae
     return new Set(sorted.map((f) => f.id))
   }, [folders])
 
-  const dimmed = xRayMode === 'blast' && hasSelection
+  const dimmed = layoutMode === 'strata' || hasPathTrace || (xRayMode === 'blast' && hasSelection)
 
   return (
     <group>

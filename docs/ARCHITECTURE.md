@@ -64,9 +64,15 @@ flowchart LR
   - Computes **Complexity Score** from lines of code, control-flow branch density, function/class count, and inbound/outbound degree.
   - **`computeBlastRadius(graph, rootId)`** runs cycle-safe Breadth-First Search over `importedBy` (downstream breaking dependents at hops `L1`, `L2`, `L3+`) and `imports` (upstream dependencies).
 
+- **`src/parser/architectureInsights.ts`**:
+  - **`detectDependencyCycles`**: Executes Tarjan's Strongly Connected Components (`O(V + E)`) to surface circular dependency groups and cyclic edges.
+  - **`analyzeArchitecture`**: Classifies nodes into `hub`, `cycle`, `god`, `orphan`, `leaf`, or `standard`, computes Robert C. Martin Instability (`FanOut / (FanIn + FanOut)`), and computes a `0–100` repository health grade.
+  - **`findShortestDependencyPath`**: Performs shortest-path BFS between any two selected modules for 3D Path Tracing.
+  - **`generateArchitectureMarkdownReport`**: Exports a structured Markdown architectural audit.
+
 ---
 
-## 3. Deterministic 3D Force-Directed Layout
+## 3. Deterministic 3D Force-Directed Layout & Strata Morphing
 
 - **`src/engine/forceLayout.ts`**:
   - Distributes directory clusters along a flattened golden-angle spiral galaxy so folders form distinct non-overlapping nebulae.

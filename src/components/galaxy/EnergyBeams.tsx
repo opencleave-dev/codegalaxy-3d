@@ -2,15 +2,26 @@ import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { createEnergyBeamMaterial } from '../../shaders/energyBeamShader'
-import type { BlastRadiusResult, DependencyEdge, FileNode, XRayMode } from '../../types/galaxy'
+import type {
+  ArchitectureDiagnostics,
+  BlastRadiusResult,
+  DependencyEdge,
+  DependencyPathResult,
+  FileNode,
+  LayoutMode,
+  XRayMode,
+} from '../../types/galaxy'
 
 interface EnergyBeamsProps {
   edges: DependencyEdge[]
   nodeMap: Record<string, FileNode>
   xRayMode: XRayMode
+  layoutMode: LayoutMode
   selectedNodeId: string | null
   hoveredNodeId: string | null
   blastRadius: BlastRadiusResult | null
+  pathTrace: DependencyPathResult | null
+  diagnostics: ArchitectureDiagnostics
   languageFilter: string | null
 }
 
@@ -23,9 +34,12 @@ export function EnergyBeams({
   edges,
   nodeMap,
   xRayMode,
+  layoutMode,
   selectedNodeId,
   hoveredNodeId,
   blastRadius,
+  pathTrace,
+  diagnostics,
   languageFilter,
 }: EnergyBeamsProps) {
   const meshRef = useRef<THREE.Mesh>(null)
@@ -70,8 +84,11 @@ export function EnergyBeams({
       const importer = nodeMap[edge.source]
       const provider = nodeMap[edge.target]
 
-      p0.set(provider.position[0], provider.position[1], provider.position[2])
-      p1.set(importer.position[0], importer.position[1], importer.position[2])
+      const posA = layoutMode === 'strata' ? provider.strataPosition : provider.position
+      const posB = layoutMode === 'strata' ? importer.strataPosition : importer.position
+
+      p0.set(posA[0], posA[1], posA[2])
+      p1.set(posB[0], posB[1], posB[2])
 
       chord.subVectors(p1, p0)
       const dist = Math.max(0.5, chord.length())
@@ -86,7 +103,9 @@ export function EnergyBeams({
       const swirlSign = eIdx % 2 === 0 ? 1 : -1
       const arcHeight = Math.min(7.5, dist * 0.22)
       ctrl.copy(mid).addScaledVector(perpA, swirlSign * arcHeight * 0.65)
-      ctrl.y += arcHeight * 0.55
+      if (layoutMode === 'cosmos') {
+        ctrl.y += arcHeight * 0.55
+      }
 
       baseColor.set(provider.color)
       const seed = (eIdx * 0.6180339887) % 1
@@ -185,7 +204,7 @@ export function EnergyBeams({
     geo.setIndex(new THREE.BufferAttribute(indices, 1))
 
     return { geometry: geo, edgeOffsets: offsets }
-  }, [validEdges, nodeMap])
+  }, [validEdges, nodeMap, layoutMode])
 
   useEffect(() => {
     const activeGeo = meshRef.current?.geometry
@@ -201,6 +220,8 @@ export function EnergyBeams({
     const cBlastDown = new THREE.Color('#ff4d4d')
     const cBlastUp = new THREE.Color('#22d3ee')
     const cHeat = new THREE.Color('#f97316')
+    const cCycle = new THREE.Color('#e879f9')
+    const cPath = new THREE.Color('#fbbf24')
     const cTmp = new THREE.Color()
 
     const focusId = selectedNodeId || hoveredNodeId
@@ -214,7 +235,22 @@ export function EnergyBeams({
       let intensity = 0.92
       cTmp.set(provider.color)
 
-      if (xRayMode === 'blast' && blastRadius) {
+      if (pathTrace?.found) {
+        if (pathTrace.edgeIds.has(edge.id)) {
+          cTmp.copy(cPath)
+          intensity = 2.65
+        } else {
+          intensity = 0.04
+        }
+      } else if (xRayMode === 'health') {
+        if (diagnostics.cycleEdgeIds.has(edge.id)) {
+          cTmp.copy(cCycle)
+          intensity = 2.4
+        } else {
+          cTmp.set(provider.role === 'hub' ? '#2dd4bf' : '#38bdf8')
+          intensity = 0.42
+        }
+      } else if (xRayMode === 'blast' && blastRadius) {
         if (blastRadius.downstreamEdges.has(edge.id)) {
           cTmp.copy(cBlastDown)
           intensity = 2.45
@@ -258,18 +294,26 @@ export function EnergyBeams({
     edgeOffsets,
     nodeMap,
     xRayMode,
+    layoutMode,
     selectedNodeId,
     hoveredNodeId,
     blastRadius,
+    pathTrace,
+    diagnostics,
     languageFilter,
   ])
 
   useEffect(() => {
     return () => {
       geometry.dispose()
+    }
+  }, [geometry])
+
+  useEffect(() => {
+    return () => {
       material.dispose()
     }
-  }, [geometry, material])
+  }, [material])
 
   useFrame((state) => {
     materialRef.current.uniforms.uTime.value = state.clock.elapsedTime

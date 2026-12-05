@@ -1,30 +1,45 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { Box, Check, Copy, Crosshair, GitFork, Radar, X } from 'lucide-react'
+import { Box, Check, Copy, Crosshair, GitFork, Radar, Route, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import type { BlastRadiusResult, FileNode, XRayMode } from '../../types/galaxy'
+import type { ArchitecturalRole, BlastRadiusResult, FileNode, XRayMode } from '../../types/galaxy'
 import { formatBytes, formatNumber, getComplexityLabel } from '../../utils/format'
 import { highlightCode } from '../../utils/highlighter'
 
 interface CodePreviewDrawerProps {
   node: FileNode | null
+  allNodes: FileNode[]
   blastRadius: BlastRadiusResult | null
   xRayMode: XRayMode
   onClose: () => void
   onTeleportToNode: (id: string) => void
   onInspectBlastRadius: () => void
+  onTracePathTo: (targetId: string) => void
 }
 
 const MAX_RENDERED_CHARS = 48_000
 
+const ROLE_BADGE: Record<ArchitecturalRole, { label: string; className: string }> = {
+  hub: { label: 'Core Hub', className: 'bg-teal-500/20 text-teal-300 border-teal-500/40' },
+  cycle: { label: 'In Cycle', className: 'bg-fuchsia-500/20 text-fuchsia-300 border-fuchsia-500/40' },
+  god: { label: 'God Module', className: 'bg-rose-500/20 text-rose-300 border-rose-500/40' },
+  orphan: { label: 'Orphan', className: 'bg-slate-500/20 text-slate-300 border-slate-500/40' },
+  leaf: { label: 'Entry / Leaf', className: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40' },
+  standard: { label: 'Module', className: 'bg-sky-500/15 text-sky-300 border-sky-500/30' },
+}
+
 export function CodePreviewDrawer({
   node,
+  allNodes,
   blastRadius,
   xRayMode,
   onClose,
   onTeleportToNode,
   onInspectBlastRadius,
+  onTracePathTo,
 }: CodePreviewDrawerProps) {
   const [copied, setCopied] = useState(false)
+  const [tracePickerOpen, setTracePickerOpen] = useState(false)
+  const [traceQuery, setTraceQuery] = useState('')
 
   const highlightedLines = useMemo(() => {
     if (!node) return []
@@ -46,6 +61,14 @@ export function CodePreviewDrawer({
     return entries.sort((a, b) => a.depth - b.depth).slice(0, 14)
   }, [blastRadius])
 
+  const traceCandidates = useMemo(() => {
+    if (!node || !tracePickerOpen) return []
+    const q = traceQuery.trim().toLowerCase()
+    return allNodes
+      .filter((n) => n.id !== node.id && (!q || n.id.toLowerCase().includes(q)))
+      .slice(0, 10)
+  }, [allNodes, node, tracePickerOpen, traceQuery])
+
   const handleCopy = async () => {
     if (!node) return
     try {
@@ -66,12 +89,12 @@ export function CodePreviewDrawer({
           animate={{ x: 0, opacity: 1 }}
           exit={{ x: 480, opacity: 0 }}
           transition={{ type: 'spring', stiffness: 290, damping: 28 }}
-          className="fixed bottom-4 right-4 top-20 z-30 flex w-[calc(100vw-2rem)] max-w-[490px] flex-col overflow-hidden rounded-2xl border border-white/15 bg-slate-950/90 shadow-[0_24px_80px_rgba(0,0,0,0.75)] backdrop-blur-2xl"
+          className="fixed bottom-4 right-4 top-28 z-30 flex w-[calc(100vw-2rem)] sm:w-[390px] lg:top-20 lg:w-[480px] flex-col overflow-hidden rounded-2xl border border-white/15 bg-slate-950/90 shadow-[0_24px_80px_rgba(0,0,0,0.75)] backdrop-blur-2xl"
         >
           {/* Header */}
-          <div className="flex items-start justify-between gap-3 border-b border-white/10 px-4 py-3.5">
+          <div className="flex items-start justify-between gap-3 border-b border-white/10 px-4 py-3">
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <span
                   className="h-2.5 w-2.5 shrink-0 rounded-full"
                   style={{ backgroundColor: node.color, boxShadow: `0 0 10px ${node.color}` }}
@@ -79,6 +102,11 @@ export function CodePreviewDrawer({
                 <h2 className="truncate font-mono text-sm font-bold text-white">{node.name}</h2>
                 <span className="rounded-md bg-slate-800/90 px-1.5 py-0.5 text-[10px] font-medium text-slate-300">
                   {node.language}
+                </span>
+                <span
+                  className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${ROLE_BADGE[node.role].className}`}
+                >
+                  {ROLE_BADGE[node.role].label}
                 </span>
               </div>
               <p className="mt-1 truncate font-mono text-[11px] text-slate-400">{node.id}</p>
@@ -112,29 +140,49 @@ export function CodePreviewDrawer({
             </div>
           </div>
 
-          {/* Metrics & Blast Radius Action */}
-          <div className="grid grid-cols-3 gap-2 border-b border-white/10 bg-slate-900/40 px-4 py-2.5 text-[11px]">
-            <div>
-              <div className="text-slate-500">Lines of Code</div>
-              <div className="mt-0.5 font-mono font-semibold text-slate-100">
-                {formatNumber(node.linesOfCode)} <span className="text-slate-500">({formatBytes(node.sizeBytes)})</span>
+          {/* Metrics & X-Ray Actions */}
+          <div className="relative flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-slate-900/40 px-4 py-2.5 text-[11px]">
+            <div className="flex items-center gap-4">
+              <div>
+                <div className="text-slate-500">LOC / Size</div>
+                <div className="mt-0.5 font-mono font-semibold text-slate-100">
+                  {formatNumber(node.linesOfCode)} <span className="text-slate-500">({formatBytes(node.sizeBytes)})</span>
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-500">Complexity · Instability</div>
+                <div className="mt-0.5 flex items-center gap-1.5">
+                  <span
+                    className={`inline-flex rounded border px-1.5 py-0.5 text-[10px] font-medium ${getComplexityLabel(node.complexity).badgeClass}`}
+                  >
+                    {getComplexityLabel(node.complexity).label}
+                  </span>
+                  <span className="font-mono text-[10px] text-slate-300">I={node.instability}</span>
+                </div>
               </div>
             </div>
-            <div>
-              <div className="text-slate-500">Complexity</div>
-              <div className="mt-0.5 flex items-center gap-1.5">
-                <span
-                  className={`inline-flex rounded border px-1.5 py-0.5 text-[10px] font-medium ${getComplexityLabel(node.complexity).badgeClass}`}
-                >
-                  {getComplexityLabel(node.complexity).label}
-                </span>
-              </div>
-            </div>
-            <div className="flex items-center justify-end">
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setTracePickerOpen((v) => !v)
+                  setTraceQuery('')
+                }}
+                className={`inline-flex items-center gap-1 rounded-xl border px-2 py-1.5 text-[11px] font-semibold transition ${
+                  tracePickerOpen
+                    ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
+                    : 'border-amber-500/35 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
+                }`}
+              >
+                <Route className="h-3.5 w-3.5" />
+                <span>Trace Path</span>
+              </button>
+
               <button
                 type="button"
                 onClick={onInspectBlastRadius}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                className={`inline-flex items-center gap-1 rounded-xl border px-2 py-1.5 text-[11px] font-semibold transition ${
                   xRayMode === 'blast'
                     ? 'border-rose-400/60 bg-rose-500/25 text-rose-200'
                     : 'border-rose-500/35 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
@@ -144,6 +192,35 @@ export function CodePreviewDrawer({
                 <span>Blast: {blastRadius ? blastRadius.downstream.size : node.importedBy.length}</span>
               </button>
             </div>
+
+            {/* Inline Trace Path Target Picker */}
+            {tracePickerOpen && (
+              <div className="absolute left-4 right-4 top-full z-20 mt-1 rounded-xl border border-amber-400/35 bg-slate-950/98 p-2 shadow-2xl backdrop-blur-xl">
+                <input
+                  type="text"
+                  value={traceQuery}
+                  onChange={(e) => setTraceQuery(e.target.value)}
+                  placeholder={`Trace dependency path from ${node.name} to...`}
+                  className="h-7 w-full rounded-lg border border-white/10 bg-slate-900 px-2.5 font-mono text-[11px] text-slate-100 placeholder-slate-500 outline-none focus:border-amber-400/50"
+                />
+                <div className="mt-1.5 max-h-40 overflow-y-auto space-y-0.5">
+                  {traceCandidates.map((cand) => (
+                    <button
+                      key={cand.id}
+                      type="button"
+                      onClick={() => {
+                        onTracePathTo(cand.id)
+                        setTracePickerOpen(false)
+                      }}
+                      className="flex w-full items-center justify-between rounded-lg px-2 py-1 text-left font-mono text-[11px] text-slate-200 hover:bg-amber-500/15"
+                    >
+                      <span className="truncate">{cand.id}</span>
+                      <span className="ml-2 shrink-0 text-[10px] text-amber-300">Trace →</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Public Exported Symbols & Dependency Chips */}

@@ -11,6 +11,7 @@ import type {
   RepoMetadata,
 } from '../types/galaxy'
 import { detectLanguage, hashColorForFolder } from '../utils/languages'
+import { analyzeArchitecture } from './architectureInsights'
 
 const CANDIDATE_EXTS = [
   '',
@@ -411,7 +412,11 @@ export function buildRepoGraph(rawFiles: RawRepoFile[], meta: RepoMetadata): Rep
       imports,
       importedBy,
       exports,
+      instability: 0.5,
+      role: 'standard',
+      inCycle: false,
       position: [0, 0, 0],
+      strataPosition: [0, 0, 0],
     })
   }
 
@@ -450,6 +455,8 @@ export function buildRepoGraph(rawFiles: RawRepoFile[], meta: RepoMetadata): Rep
 
   runForceLayout(nodes, edges, folders)
 
+  const diagnostics = analyzeArchitecture(nodes, edges)
+
   const languageBreakdown: LanguageStat[] = Array.from(langStatsMap.values())
     .sort((a, b) => b.loc - a.loc)
     .map((item) => ({
@@ -471,6 +478,7 @@ export function buildRepoGraph(rawFiles: RawRepoFile[], meta: RepoMetadata): Rep
     totalLoc,
     totalBytes,
     hotspots,
+    diagnostics,
   }
 }
 

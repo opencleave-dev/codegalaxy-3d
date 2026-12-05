@@ -2,10 +2,16 @@ import { OrbitControls } from '@react-three/drei'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Bloom, EffectComposer, ToneMapping, Vignette } from '@react-three/postprocessing'
 import { ToneMappingMode } from 'postprocessing'
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
-import type { BlastRadiusResult, RepoGraph, XRayMode } from '../../types/galaxy'
+import type {
+  BlastRadiusResult,
+  DependencyPathResult,
+  LayoutMode,
+  RepoGraph,
+  XRayMode,
+} from '../../types/galaxy'
 import { CosmicBackdrop } from './CosmicBackdrop'
 import { EnergyBeams } from './EnergyBeams'
 import { FileNodes } from './FileNodes'
@@ -20,27 +26,72 @@ export interface TeleportTarget {
 interface GalaxyCanvasProps {
   graph: RepoGraph
   xRayMode: XRayMode
+  layoutMode: LayoutMode
   selectedNodeId: string | null
   hoveredNodeId: string | null
   blastRadius: BlastRadiusResult | null
+  pathTrace: DependencyPathResult | null
   languageFilter: string | null
   autoOrbit: boolean
   showLabels: boolean
   teleportTarget: TeleportTarget | null
+  snapshotNonce: number
   onHoverNode: (id: string | null) => void
   onSelectNode: (id: string | null) => void
   onFpsSample: (fps: number) => void
+  onSnapshotDataUrl: (dataUrl: string) => void
 }
 
 interface CameraRigProps {
   autoOrbit: boolean
   teleportTarget: TeleportTarget | null
+  snapshotNonce: number
   onFpsSample: (fps: number) => void
+  onSnapshotDataUrl: (dataUrl: string) => void
 }
 
-function CameraRig({ autoOrbit, teleportTarget, onFpsSample }: CameraRigProps) {
+function StrataGuides({ visible, radius }: { visible: boolean; radius: number }) {
+  const ringGeo = useMemo(() => {
+    const pts: THREE.Vector3[] = []
+    for (let i = 0; i <= 72; i++) {
+      const a = (i / 72) * Math.PI * 2
+      pts.push(new THREE.Vector3(Math.cos(a), 0, Math.sin(a)))
+    }
+    return new THREE.BufferGeometry().setFromPoints(pts)
+  }, [])
+
+  useEffect(() => {
+    return () => ringGeo.dispose()
+  }, [ringGeo])
+
+  if (!visible) return null
+
+  const levels = [
+    { y: -12, color: '#2dd4bf' },
+    { y: 0, color: '#38bdf8' },
+    { y: 12, color: '#818cf8' },
+  ]
+
+  return (
+    <group>
+      {levels.map((lvl) => (
+        <lineLoop key={lvl.y} geometry={ringGeo} position={[0, lvl.y, 0]} scale={radius}>
+          <lineBasicMaterial color={lvl.color} transparent opacity={0.18} depthWrite={false} />
+        </lineLoop>
+      ))}
+    </group>
+  )
+}
+
+function CameraRig({
+  autoOrbit,
+  teleportTarget,
+  snapshotNonce,
+  onFpsSample,
+  onSnapshotDataUrl,
+}: CameraRigProps) {
   const controlsRef = useRef<OrbitControlsImpl>(null)
-  const { camera } = useThree()
+  const { camera, gl } = useThree()
 
   const activeFlyRef = useRef<{
     camPos: THREE.Vector3
@@ -54,6 +105,7 @@ function CameraRig({ autoOrbit, teleportTarget, onFpsSample }: CameraRigProps) {
 
   const isUserDraggingRef = useRef(false)
   const fpsAccum = useRef({ frames: 0, elapsed: 0 })
+  const pendingSnapshotRef = useRef(false)
 
   useEffect(() => {
     if (!teleportTarget) return
@@ -63,6 +115,23 @@ function CameraRig({ autoOrbit, teleportTarget, onFpsSample }: CameraRigProps) {
       active: true,
     }
   }, [teleportTarget])
+
+  useEffect(() => {
+    if (snapshotNonce > 0) {
+      pendingSnapshotRef.current = true
+    }
+  }, [snapshotNonce])
+
+  // Priority 2 runs right after EffectComposer (priority 1) renders to the backbuffer
+  useFrame(() => {
+    if (!pendingSnapshotRef.current) return
+    pendingSnapshotRef.current = false
+    try {
+      onSnapshotDataUrl(gl.domElement.toDataURL('image/png'))
+    } catch {
+      // Ignore tainted canvas errors if any
+    }
+  }, 2)
 
   useFrame((_, delta) => {
     fpsAccum.current.frames += 1
@@ -121,17 +190,23 @@ function CameraRig({ autoOrbit, teleportTarget, onFpsSample }: CameraRigProps) {
 export function GalaxyCanvas({
   graph,
   xRayMode,
+  layoutMode,
   selectedNodeId,
   hoveredNodeId,
   blastRadius,
+  pathTrace,
   languageFilter,
   autoOrbit,
   showLabels,
   teleportTarget,
+  snapshotNonce,
   onHoverNode,
   onSelectNode,
   onFpsSample,
+  onSnapshotDataUrl,
 }: GalaxyCanvasProps) {
+  const strataRadius = Math.max(24, Math.pow(graph.nodes.length, 0.45) * 7.2)
+
   return (
     <div className="absolute inset-0 h-full w-full">
       <Canvas
@@ -141,12 +216,14 @@ export function GalaxyCanvas({
           antialias: true,
           powerPreference: 'high-performance',
           toneMapping: THREE.NoToneMapping,
+          preserveDrawingBuffer: false,
         }}
         onPointerMissed={() => {
           onSelectNode(null)
         }}
       >
         <color attach="background" args={['#02040a']} />
+        <fogExp2 attach="fog" args={['#020512', 0.0028]} />
 
         <ambientLight intensity={0.48} />
         <directionalLight position={[38, 48, 32]} intensity={1.75} color="#e0f2fe" />
@@ -155,28 +232,37 @@ export function GalaxyCanvas({
 
         <CosmicBackdrop />
 
+        <StrataGuides visible={layoutMode === 'strata'} radius={strataRadius} />
+
         <FolderNebulae
           folders={graph.folders}
           xRayMode={xRayMode}
+          layoutMode={layoutMode}
           hasSelection={Boolean(selectedNodeId)}
+          hasPathTrace={Boolean(pathTrace?.found)}
         />
 
         <EnergyBeams
           edges={graph.edges}
           nodeMap={graph.nodeMap}
           xRayMode={xRayMode}
+          layoutMode={layoutMode}
           selectedNodeId={selectedNodeId}
           hoveredNodeId={hoveredNodeId}
           blastRadius={blastRadius}
+          pathTrace={pathTrace}
+          diagnostics={graph.diagnostics}
           languageFilter={languageFilter}
         />
 
         <FileNodes
           nodes={graph.nodes}
           xRayMode={xRayMode}
+          layoutMode={layoutMode}
           selectedNodeId={selectedNodeId}
           hoveredNodeId={hoveredNodeId}
           blastRadius={blastRadius}
+          pathTrace={pathTrace}
           languageFilter={languageFilter}
           showLabels={showLabels}
           onHoverNode={onHoverNode}
@@ -186,7 +272,9 @@ export function GalaxyCanvas({
         <CameraRig
           autoOrbit={autoOrbit}
           teleportTarget={teleportTarget}
+          snapshotNonce={snapshotNonce}
           onFpsSample={onFpsSample}
+          onSnapshotDataUrl={onSnapshotDataUrl}
         />
 
         <EffectComposer multisampling={0} enableNormalPass={false}>

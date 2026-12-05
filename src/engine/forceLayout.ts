@@ -10,11 +10,10 @@ function hashFloat(str: string, salt: number): number {
 }
 
 /**
- * Deterministic 3D force-directed physics simulation:
- * 1. Arranges top-level & directory clusters into galactic arms / Fibonacci shells.
- * 2. Pulls files gravitationally toward their folder nebula anchor.
- * 3. Couples imported/importing modules with Hooke springs.
- * 4. Separates overlapping nodes with 3D inverse-square repulsion.
+ * Deterministic 3D force-directed physics simulation + V2 Dependency Strata layout:
+ * 1. Arranges directory clusters into galactic arms in 3D space.
+ * 2. Computes `position` (organic 3D Force Cosmos) and `strataPosition` (layered architectural hierarchy).
+ * 3. Updates FolderNebula centroids and tight bounding radii.
  */
 export function runForceLayout(
   nodes: FileNode[],
@@ -27,7 +26,6 @@ export function runForceLayout(
   const folderIndex = new Map<string, number>()
   const folderAnchors: Array<[number, number, number]> = []
 
-  // Sort folders deterministically for reproducible galactic rings
   const sortedFolders = [...folders].sort((a, b) => a.id.localeCompare(b.id))
   const fCount = Math.max(1, sortedFolders.length)
   const galaxyScale = Math.max(18, Math.pow(n, 0.45) * 6.8)
@@ -39,19 +37,13 @@ export function runForceLayout(
       folderAnchors.push([0, 0, 0])
       return
     }
-    // Distribute folders in a flattened spiral-ellipsoid cosmic disc
     const t = (idx + 0.5) / fCount
     const theta = idx * goldenAngle * 2.1
     const rFactor = Math.sqrt(t) * galaxyScale
     const ySpread = (hashFloat(folder.id, 17) - 0.5) * galaxyScale * 0.62
-    folderAnchors.push([
-      Math.cos(theta) * rFactor,
-      ySpread,
-      Math.sin(theta) * rFactor,
-    ])
+    folderAnchors.push([Math.cos(theta) * rFactor, ySpread, Math.sin(theta) * rFactor])
   })
 
-  // Typed arrays for fast zero-GC simulation steps
   const px = new Float32Array(n)
   const py = new Float32Array(n)
   const pz = new Float32Array(n)
@@ -76,7 +68,6 @@ export function runForceLayout(
     pz[i] = anchor[2] + Math.sin(h2) * Math.sin(h1) * spread
   }
 
-  // Pre-resolve edge indices
   const edgePairs: Array<[number, number]> = []
   for (const edge of edges) {
     const a = nodeIdxById.get(edge.source)
@@ -102,7 +93,6 @@ export function runForceLayout(
     fy.fill(0)
     fz.fill(0)
 
-    // 1. Pairwise repulsion (exact for <= 450 nodes, strided for huge graphs)
     const stride = n > 420 ? 2 : 1
     for (let i = 0; i < n; i++) {
       const xi = px[i]
@@ -135,7 +125,6 @@ export function runForceLayout(
       }
     }
 
-    // 2. Folder gravitational nebula attraction + subtle core gravity
     for (let i = 0; i < n; i++) {
       const fIdx = folderIndex.get(nodes[i].folder) ?? 0
       const anchor = folderAnchors[fIdx] ?? [0, 0, 0]
@@ -148,7 +137,6 @@ export function runForceLayout(
       fz[i] -= pz[i] * centerGravity * step
     }
 
-    // 3. Dependency edge springs
     for (let e = 0; e < edgePairs.length; e++) {
       const [a, b] = edgePairs[e]
       const dx = px[b] - px[a]
@@ -168,13 +156,11 @@ export function runForceLayout(
       fz[b] -= nz
     }
 
-    // 4. Integrate velocities & positions
     for (let i = 0; i < n; i++) {
       vx[i] = (vx[i] + fx[i]) * damping
       vy[i] = (vy[i] + fy[i]) * damping
       vz[i] = (vz[i] + fz[i]) * damping
 
-      // Clamp max velocity per frame for stability
       const vMag = Math.sqrt(vx[i] * vx[i] + vy[i] * vy[i] + vz[i] * vz[i])
       if (vMag > 3.5) {
         const s = 3.5 / vMag
@@ -189,7 +175,6 @@ export function runForceLayout(
     }
   }
 
-  // Center galaxy around origin (0, 0, 0)
   let cx = 0
   let cy = 0
   let cz = 0
@@ -206,7 +191,35 @@ export function runForceLayout(
     nodes[i].position = [px[i] - cx, py[i] - cy, pz[i] - cz]
   }
 
-  // Update each FolderNebula's centroid and tight bounding sphere radius
+  // Compute V2 Dependency Strata layered 3D positions:
+  // Foundational dependencies (high Fan-In, low Fan-Out) sit in lower strata,
+  // intermediate orchestration in middle strata, and entry/UI leaves at the upper crown.
+  const strataHeight = Math.max(22, Math.min(42, 16 + Math.sqrt(n) * 2.2))
+  for (let i = 0; i < n; i++) {
+    const node = nodes[i]
+    const fanIn = node.importedBy.length
+    const fanOut = node.imports.length
+    const total = fanIn + fanOut
+    // Instability score in [-0.5 .. +0.5]: foundational providers negative (bottom), consumers positive (top)
+    const layerRatio = total > 0 ? fanOut / total - 0.5 : 0
+    const yLayer = layerRatio * strataHeight + (hashFloat(node.id, 31) - 0.5) * 2.2
+    const [ox, , oz] = node.position
+    node.strataPosition = [ox * 1.08, yLayer, oz * 1.08]
+  }
+
+  // Center strata Y around 0
+  let sySum = 0
+  for (let i = 0; i < n; i++) sySum += nodes[i].strataPosition[1]
+  const syAvg = sySum / n
+  for (let i = 0; i < n; i++) {
+    nodes[i].strataPosition = [
+      nodes[i].strataPosition[0],
+      nodes[i].strataPosition[1] - syAvg,
+      nodes[i].strataPosition[2],
+    ]
+  }
+
+  // Update FolderNebula centroids and bounding radii
   const nodesByFolder = new Map<string, FileNode[]>()
   for (const node of nodes) {
     const arr = nodesByFolder.get(node.folder) ?? []

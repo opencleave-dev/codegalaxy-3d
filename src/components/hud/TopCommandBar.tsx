@@ -1,6 +1,9 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import {
+  Camera,
   ChevronDown,
+  Download,
+  FileText,
   FolderOpen,
   GitBranch,
   HelpCircle,
@@ -37,6 +40,8 @@ interface TopCommandBarProps {
   onToggleLabels: () => void
   onResetCamera: () => void
   onToggleMute: () => void
+  onExportPng: () => void
+  onExportReport: () => void
 }
 
 export function TopCommandBar({
@@ -57,10 +62,13 @@ export function TopCommandBar({
   onToggleLabels,
   onResetCamera,
   onToggleMute,
+  onExportPng,
+  onExportReport,
 }: TopCommandBarProps) {
   const [urlInput, setUrlInput] = useState('')
   const [presetsOpen, setPresetsOpen] = useState(false)
   const [tokenOpen, setTokenOpen] = useState(false)
+  const [exportOpen, setExportOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
   const rightRef = useRef<HTMLDivElement>(null)
@@ -73,6 +81,7 @@ export function TopCommandBar({
         setTokenOpen(false)
       }
       if (rightRef.current && !rightRef.current.contains(target)) {
+        setExportOpen(false)
         setHelpOpen(false)
       }
     }
@@ -118,7 +127,7 @@ export function TopCommandBar({
             </span>
           </div>
           <div className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-400">
-            <span className="max-w-[135px] truncate font-mono text-slate-200 xl:max-w-[170px]">
+            <span className="max-w-[130px] truncate font-mono text-slate-200 xl:max-w-[165px]">
               {graph.meta.owner ? `${graph.meta.owner}/${graph.meta.name}` : graph.meta.name}
             </span>
             {graph.meta.stars !== undefined && (
@@ -145,7 +154,7 @@ export function TopCommandBar({
               onChange={(e) => setUrlInput(e.target.value)}
               placeholder="Paste GitHub URL or owner/repo..."
               aria-label="GitHub repository URL"
-              className="h-8 w-40 rounded-xl border border-white/10 bg-slate-900/80 pl-8 pr-2 text-xs text-slate-100 placeholder-slate-500 outline-none transition focus:border-cyan-400/60 focus:ring-1 focus:ring-cyan-400/40 sm:w-52 xl:w-56"
+              className="h-8 w-36 rounded-xl border border-white/10 bg-slate-900/80 pl-8 pr-2 text-xs text-slate-100 placeholder-slate-500 outline-none transition focus:border-cyan-400/60 focus:ring-1 focus:ring-cyan-400/40 sm:w-48 xl:w-52"
             />
           </div>
           <button
@@ -288,7 +297,7 @@ export function TopCommandBar({
         </AnimatePresence>
       </div>
 
-      {/* Right: Metrics + Search & Camera + Labels + Help + Audio Controls */}
+      {/* Right: Metrics + Search & Camera + Labels + Export + Help + Audio */}
       <div
         ref={rightRef}
         className="pointer-events-auto relative flex shrink-0 items-center gap-1.5 rounded-2xl border border-white/10 bg-slate-950/78 px-2.5 py-1.5 shadow-[0_8px_32px_rgba(0,0,0,0.55)] backdrop-blur-xl"
@@ -315,7 +324,7 @@ export function TopCommandBar({
         >
           <Search className="h-3.5 w-3.5 text-cyan-300" />
           <span className="hidden sm:inline">Search</span>
-          <kbd className="hidden rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-400 xl:inline">
+          <kbd className="hidden rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-400 2xl:inline">
             ⌘K
           </kbd>
         </button>
@@ -337,14 +346,14 @@ export function TopCommandBar({
           type="button"
           onClick={onToggleAutoOrbit}
           title="Toggle Auto-Orbit (Space)"
-          className={`inline-flex h-8 items-center gap-1.5 rounded-xl border px-2 text-xs font-medium transition ${
+          className={`inline-flex h-8 w-8 items-center justify-center rounded-xl border transition xl:w-auto xl:gap-1.5 xl:px-2 xl:text-xs xl:font-medium ${
             autoOrbit
               ? 'border-cyan-400/50 bg-cyan-500/20 text-cyan-200'
               : 'border-white/10 bg-slate-900/80 text-slate-400 hover:text-slate-200'
           }`}
         >
           <Orbit className="h-3.5 w-3.5" />
-          <span className="hidden xl:inline">Orbit</span>
+          <span className="hidden 2xl:inline">Orbit</span>
         </button>
 
         <button
@@ -354,6 +363,22 @@ export function TopCommandBar({
           className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/10 bg-slate-900/80 text-slate-300 transition hover:border-white/25 hover:text-white"
         >
           <RotateCcw className="h-3.5 w-3.5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setExportOpen((v) => !v)
+            setHelpOpen(false)
+          }}
+          title="Export Snapshot (.png) or Architecture Audit (.md)"
+          className={`inline-flex h-8 w-8 items-center justify-center rounded-xl border transition ${
+            exportOpen
+              ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+              : 'border-white/10 bg-slate-900/80 text-slate-300 hover:border-white/25 hover:text-white'
+          }`}
+        >
+          <Download className="h-3.5 w-3.5" />
         </button>
 
         <button
@@ -371,7 +396,10 @@ export function TopCommandBar({
 
         <button
           type="button"
-          onClick={() => setHelpOpen((v) => !v)}
+          onClick={() => {
+            setHelpOpen((v) => !v)
+            setExportOpen(false)
+          }}
           title="Controls & Keyboard Shortcuts"
           className={`inline-flex h-8 w-8 items-center justify-center rounded-xl border transition ${
             helpOpen
@@ -383,6 +411,45 @@ export function TopCommandBar({
         </button>
 
         <AnimatePresence>
+          {exportOpen && (
+            <motion.div
+              initial={{ opacity: 0, y: 8, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 6, scale: 0.97 }}
+              transition={{ duration: 0.15 }}
+              className="absolute right-0 top-12 z-40 w-64 rounded-2xl border border-white/15 bg-slate-950/95 p-2 text-xs shadow-2xl backdrop-blur-2xl"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  onExportPng()
+                  setExportOpen(false)
+                }}
+                className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-slate-200 transition hover:bg-white/5"
+              >
+                <Camera className="h-3.5 w-3.5 text-cyan-300" />
+                <div>
+                  <div className="font-medium">Export 3D Snapshot</div>
+                  <div className="text-[10px] text-slate-400">High-res WebGL capture (.png)</div>
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onExportReport()
+                  setExportOpen(false)
+                }}
+                className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-slate-200 transition hover:bg-white/5"
+              >
+                <FileText className="h-3.5 w-3.5 text-emerald-300" />
+                <div>
+                  <div className="font-medium">Architecture Audit</div>
+                  <div className="text-[10px] text-slate-400">Health, cycles & hotspots (.md)</div>
+                </div>
+              </button>
+            </motion.div>
+          )}
+
           {helpOpen && (
             <motion.div
               initial={{ opacity: 0, y: 8, scale: 0.97 }}
@@ -403,7 +470,11 @@ export function TopCommandBar({
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-400">X-Ray Modes</span>
-                  <kbd className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px]">1 · 2 · 3</kbd>
+                  <kbd className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px]">1 · 2 · 3 · 4</kbd>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Cosmos / Strata Layout</span>
+                  <kbd className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px]">V</kbd>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-400">Toggle Hub Labels</span>
@@ -414,7 +485,7 @@ export function TopCommandBar({
                   <kbd className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px]">Space</kbd>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-400">Clear Selection</span>
+                  <span className="text-slate-400">Clear Selection / Path</span>
                   <kbd className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px]">Esc</kbd>
                 </div>
               </div>

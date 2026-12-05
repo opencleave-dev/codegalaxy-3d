@@ -43,10 +43,13 @@ Open `http://localhost:5173` in any WebGL2-enabled desktop browser. Zero backend
 - **PBR-Shaded File Stars**: Files render as GPU-instanced `MeshPhysicalMaterial` spheres scaled logarithmically by lines of code and color-coded by language.
 - **Animated Plasma Energy Beams**: Cross-file `import`, `require`, `#include`, Python, Rust, and `package.json` self-package dependencies render as batched curved Bezier ribbons driven by a custom GLSL shader showing directional data flow.
 
-### 3. Developer X-Ray Modes
-- **Dependency Blast Radius (`2`)**: Click any file star to illuminate every downstream module that transitively breaks if its contract changes (crimson/amber shockwave beams) alongside its upstream dependencies (cyan), complete with multi-hop `L1 / L2+` cascade impact chips.
+### 3. Developer X-Ray Modes (V2)
+- **Dependency Blast Radius (`2`)**: Click any file star to illuminate every downstream module that transitively breaks if its contract changes (crimson/amber shockwave beams + expanding shockwave ring) alongside upstream dependencies (cyan) and multi-hop `L1 / L2+` cascade impact chips.
 - **Complexity Heatmap (`3`)**: Recolors the cosmos along a thermal spectrum based on LOC, control-flow branching, and coupling — pulsing HDR crimson-magenta on architectural hotspots.
-- **Live Code Preview Drawer**: Inspect syntax-highlighted source code (`highlight.js/lib/core`) with line numbers, LOC/byte metrics, complexity classification, extracted **Exported API** symbols, and clickable `Imports` / `Direct Dependents` / `Transitive Cascade` navigation chips.
+- **Architecture Health (`4`)**: Runs Tarjan cycle detection, orphan/dead-code scanning, God Module classification, and `0–100` (`A+..D`) health grading directly in-browser.
+- **3D Cosmos ↔ Dependency Strata (`V`)**: Smoothly morph the entire graph between organic directory nebulae and hierarchical architectural layers (foundational hubs at the base, entry points at the summit).
+- **Trace Path & Live Code Drawer**: Pick any second module from **Trace Path** to highlight the shortest 3D dependency chain in gold plasma beams, inspect **Exported API** symbols, Instability ($I$), and syntax-highlighted source code.
+- **Snapshot & Audit Exports**: Download a post-processed **3D PNG Snapshot** or a complete **Markdown Architecture Audit (`.md`)**.
 - **Search & Teleport (`⌘K` / `/`)**: Fuzzy-search across files, folders, and languages and fly the camera smoothly straight to the target node.
 
 ### 4. Custom GLSL Shaders, HDR Selective Bloom & Spatial Audio
@@ -65,7 +68,8 @@ Open `http://localhost:5173` in any WebGL2-enabled desktop browser. Zero backend
 | `Scroll` | Smoothly zoom in and out |
 | `Click Node` | Select star, trigger Fresnel halo & open Live Code Preview |
 | `⌘K` / `Ctrl+K` or `/` | Open **Search & Teleport** palette |
-| `1` · `2` · `3` | Switch between **Cosmos**, **Blast Radius**, and **Complexity Heatmap** |
+| `1` · `2` · `3` · `4` | Switch between **Cosmos**, **Blast Radius**, **Complexity**, and **Architecture Health** |
+| `V` | Morph between **3D Cosmos** and **Dependency Strata** layouts |
 | `L` | Toggle selective file star hub labels |
 | `Space` | Pause or resume cinematic Auto-Orbit |
 | `Esc` | Close modal or clear active selection |

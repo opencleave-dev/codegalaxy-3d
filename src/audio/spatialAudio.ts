@@ -127,7 +127,7 @@ class SpatialAudioEngine {
     osc2.stop(t + 0.25)
   }
 
-  playModeShift(mode: 'cosmos' | 'blast' | 'complexity'): void {
+  playModeShift(mode: 'cosmos' | 'blast' | 'complexity' | 'health'): void {
     const ctx = this.ensureContext()
     if (!ctx || !this.masterGain) return
 
@@ -137,7 +137,9 @@ class SpatialAudioEngine {
         ? [220, 277.18, 329.63]
         : mode === 'complexity'
           ? [293.66, 369.99, 440]
-          : [261.63, 329.63, 392.0]
+          : mode === 'health'
+            ? [329.63, 415.3, 493.88]
+            : [261.63, 329.63, 392.0]
 
     freqs.forEach((f, idx) => {
       if (!this.masterGain) return

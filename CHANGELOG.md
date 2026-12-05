@@ -2,6 +2,15 @@
 
 All notable changes to **CodeGalaxy 3D** are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.0.0] - 2026-12-05
+
+### Added
+- **Architecture Health X-Ray (`4`)**: Tarjan SCC circular dependency detection, orphan/dead-module scanning, God Module identification, Instability ($I = \text{FanOut} / (\text{FanIn} + \text{FanOut})$) scoring, and `0–100` (`A+..D`) Architecture Health grading.
+- **2.5D Dependency Strata Layout (`V`)**: Smooth animated 3D morphing between organic **3D Cosmos** clusters and hierarchical **Dependency Strata** layers (foundational providers at the base, consumers at the summit).
+- **Interactive Shortest-Path Tracer**: Pick any two files via **Trace Path** in the Code Preview Drawer to highlight the shortest directed/undirected dependency chain in 3D gold plasma beams.
+- **One-Click Exports**: Export high-res **3D PNG Snapshots** directly from the post-processed WebGL buffer or download a complete **Markdown Architecture Audit Report (`.md`)**.
+- **Atmospheric Depth & Dual Telemetry Rings**: Added subtle exponential cosmic depth fog (`fogExp2`), dual counter-rotating orbital target rings, and animated Blast Radius shockwave pulses.
+
 ## [1.1.0] - 2026-12-05
 
 ### Added

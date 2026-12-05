@@ -4,15 +4,23 @@ import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { spatialAudio } from '../../audio/spatialAudio'
 import { createInstancedFresnelMaterial } from '../../shaders/fresnelRimShader'
-import type { BlastRadiusResult, FileNode, XRayMode } from '../../types/galaxy'
+import type {
+  BlastRadiusResult,
+  DependencyPathResult,
+  FileNode,
+  LayoutMode,
+  XRayMode,
+} from '../../types/galaxy'
 import { complexityToHex, formatNumber } from '../../utils/format'
 
 interface FileNodesProps {
   nodes: FileNode[]
   xRayMode: XRayMode
+  layoutMode: LayoutMode
   selectedNodeId: string | null
   hoveredNodeId: string | null
   blastRadius: BlastRadiusResult | null
+  pathTrace: DependencyPathResult | null
   languageFilter: string | null
   showLabels: boolean
   onHoverNode: (id: string | null) => void
@@ -24,13 +32,13 @@ const TMP_VEC = new THREE.Vector3()
 const TMP_COLOR = new THREE.Color()
 
 interface NodeAnimBuffers {
+  targetPos: Float32Array
+  currentPos: Float32Array
   targetColors: Float32Array
   currentColors: Float32Array
   targetScales: Float32Array
   currentScales: Float32Array
   rimScales: Float32Array
-  rimColors: Float32Array
-  rimIntensities: Float32Array
   initialized: boolean
   dirtyFrames: number
 }
@@ -75,8 +83,9 @@ function createNodeLabelTexture(name: string, colorHex: string): THREE.CanvasTex
   return tex
 }
 
-function NodeBadge({ node }: { node: FileNode }) {
+function NodeBadge({ node, layoutMode }: { node: FileNode; layoutMode: LayoutMode }) {
   const texture = useMemo(() => createNodeLabelTexture(node.name, node.color), [node.name, node.color])
+  const pos = layoutMode === 'strata' ? node.strataPosition : node.position
 
   useEffect(() => {
     return () => texture.dispose()
@@ -84,7 +93,7 @@ function NodeBadge({ node }: { node: FileNode }) {
 
   return (
     <sprite
-      position={[node.position[0], node.position[1] + node.radius * 1.45 + 1.05, node.position[2]]}
+      position={[pos[0], pos[1] + node.radius * 1.45 + 1.05, pos[2]]}
       scale={[6.0, 1.12, 1]}
       renderOrder={5}
     >
@@ -93,12 +102,31 @@ function NodeBadge({ node }: { node: FileNode }) {
   )
 }
 
+function roleColorHex(node: FileNode): string {
+  switch (node.role) {
+    case 'cycle':
+      return '#e879f9'
+    case 'god':
+      return '#fb7185'
+    case 'hub':
+      return '#2dd4bf'
+    case 'orphan':
+      return '#475569'
+    case 'leaf':
+      return '#818cf8'
+    default:
+      return '#38bdf8'
+  }
+}
+
 export function FileNodes({
   nodes,
   xRayMode,
+  layoutMode,
   selectedNodeId,
   hoveredNodeId,
   blastRadius,
+  pathTrace,
   languageFilter,
   showLabels,
   onHoverNode,
@@ -106,7 +134,9 @@ export function FileNodes({
 }: FileNodesProps) {
   const instancedRef = useRef<THREE.InstancedMesh>(null)
   const fresnelInstancedRef = useRef<THREE.InstancedMesh>(null)
-  const ringRef = useRef<THREE.Mesh>(null)
+  const ringOuterRef = useRef<THREE.Mesh>(null)
+  const ringInnerRef = useRef<THREE.Mesh>(null)
+  const shockwaveRef = useRef<THREE.Mesh>(null)
   const { camera } = useThree()
 
   const sphereGeo = useMemo(() => new THREE.SphereGeometry(1, 18, 14), [])
@@ -125,15 +155,15 @@ export function FileNodes({
   const fresnelMatRef = useRef(fresnelMaterial)
 
   const buffersRef = useRef<NodeAnimBuffers>({
+    targetPos: new Float32Array(0),
+    currentPos: new Float32Array(0),
     targetColors: new Float32Array(0),
     currentColors: new Float32Array(0),
     targetScales: new Float32Array(0),
     currentScales: new Float32Array(0),
     rimScales: new Float32Array(0),
-    rimColors: new Float32Array(0),
-    rimIntensities: new Float32Array(0),
     initialized: false,
-    dirtyFrames: 45,
+    dirtyFrames: 60,
   })
 
   useEffect(() => {
@@ -149,20 +179,31 @@ export function FileNodes({
     }
   }, [fresnelGeo])
 
-  // Reallocate buffers and initialize instanced meshes when node list changes
   useEffect(() => {
     const n = nodes.length
     const count = Math.max(1, n)
+    const tPos = new Float32Array(count * 3)
+    const cPos = new Float32Array(count * 3)
+    for (let i = 0; i < n; i++) {
+      const p = nodes[i].position
+      tPos[i * 3] = p[0]
+      tPos[i * 3 + 1] = p[1]
+      tPos[i * 3 + 2] = p[2]
+      cPos[i * 3] = p[0]
+      cPos[i * 3 + 1] = p[1]
+      cPos[i * 3 + 2] = p[2]
+    }
+
     buffersRef.current = {
+      targetPos: tPos,
+      currentPos: cPos,
       targetColors: new Float32Array(count * 3),
       currentColors: new Float32Array(count * 3),
       targetScales: new Float32Array(count),
       currentScales: new Float32Array(count),
       rimScales: new Float32Array(count),
-      rimColors: new Float32Array(count * 3),
-      rimIntensities: new Float32Array(count),
       initialized: false,
-      dirtyFrames: 45,
+      dirtyFrames: 60,
     }
 
     const mesh = instancedRef.current
@@ -189,7 +230,6 @@ export function FileNodes({
     fMesh.instanceMatrix.needsUpdate = true
   }, [nodes])
 
-  // Recompute visual target colors, scales, and unified Fresnel rim attributes
   useEffect(() => {
     const buf = buffersRef.current
     const fMesh = fresnelInstancedRef.current
@@ -202,11 +242,17 @@ export function FileNodes({
 
     const rColorArr = rimColorAttr.array as Float32Array
     const rIntArr = rimIntensityAttr.array as Float32Array
+    const pathSet = pathTrace?.found ? new Set(pathTrace.nodePath) : null
 
     for (let i = 0; i < n; i++) {
       const node = nodes[i]
       const isSelected = node.id === selectedNodeId
       const isHovered = node.id === hoveredNodeId
+
+      const destPos = layoutMode === 'strata' ? node.strataPosition : node.position
+      buf.targetPos[i * 3] = destPos[0]
+      buf.targetPos[i * 3 + 1] = destPos[1]
+      buf.targetPos[i * 3 + 2] = destPos[2]
 
       let hex = node.color
       let scale = node.radius
@@ -214,7 +260,33 @@ export function FileNodes({
       let rimHex = node.color
       let rimInt = 0
 
-      if (xRayMode === 'complexity') {
+      if (pathSet) {
+        if (pathSet.has(node.id)) {
+          hex = '#fbbf24'
+          scale = node.radius * 1.28
+          rimScale = scale * 1.4
+          rimHex = '#fbbf24'
+          rimInt = 2.45
+        } else {
+          hex = '#1e293b'
+          scale = node.radius * 0.5
+        }
+      } else if (xRayMode === 'health') {
+        hex = roleColorHex(node)
+        if (node.role === 'cycle' || node.role === 'god') {
+          scale = node.radius * 1.2
+          rimScale = scale * 1.38
+          rimHex = hex
+          rimInt = 2.35
+        } else if (node.role === 'hub') {
+          scale = node.radius * 1.15
+          rimScale = scale * 1.34
+          rimHex = '#2dd4bf'
+          rimInt = 1.75
+        } else if (node.role === 'orphan') {
+          scale = node.radius * 0.72
+        }
+      } else if (xRayMode === 'complexity') {
         hex = complexityToHex(node.complexity)
         scale = node.radius * (0.85 + node.complexity * 0.55)
         if (node.complexity >= 0.68) {
@@ -248,7 +320,6 @@ export function FileNodes({
           scale = node.radius * 0.52
         }
       } else {
-        // Cosmos default mode
         if (selectedNodeId && node.id !== selectedNodeId) {
           const selNode = nodes.find((x) => x.id === selectedNodeId)
           const isConnected =
@@ -281,7 +352,7 @@ export function FileNodes({
       if (isSelected) {
         scale *= 1.18
         rimScale = scale * 1.44
-        rimHex = '#38bdf8'
+        rimHex = pathSet ? '#fbbf24' : '#38bdf8'
         rimInt = 2.55
       }
 
@@ -309,13 +380,15 @@ export function FileNodes({
     rimColorAttr.needsUpdate = true
     rimIntensityAttr.needsUpdate = true
     buf.initialized = true
-    buf.dirtyFrames = 45
+    buf.dirtyFrames = 65
   }, [
     nodes,
     xRayMode,
+    layoutMode,
     selectedNodeId,
     hoveredNodeId,
     blastRadius,
+    pathTrace,
     languageFilter,
   ])
 
@@ -323,9 +396,19 @@ export function FileNodes({
     const t = state.clock.elapsedTime
     fresnelMatRef.current.uniforms.uTime.value = t
 
-    if (ringRef.current) {
-      ringRef.current.rotation.z = t * 0.9
-      ringRef.current.rotation.x = Math.PI * 0.42 + Math.sin(t * 0.7) * 0.12
+    if (ringOuterRef.current) {
+      ringOuterRef.current.rotation.z = t * 0.9
+      ringOuterRef.current.rotation.x = Math.PI * 0.42 + Math.sin(t * 0.7) * 0.12
+    }
+    if (ringInnerRef.current) {
+      ringInnerRef.current.rotation.z = -t * 1.25
+      ringInnerRef.current.rotation.y = Math.cos(t * 0.8) * 0.4
+    }
+    if (shockwaveRef.current) {
+      const pulse = (t * 0.85) % 1
+      shockwaveRef.current.scale.setScalar(1 + pulse * 4.5)
+      const swMat = shockwaveRef.current.material as THREE.MeshBasicMaterial
+      swMat.opacity = (1 - pulse) * 0.35
     }
 
     const buf = buffersRef.current
@@ -334,17 +417,26 @@ export function FileNodes({
     if (!mesh || !fMesh || buf.dirtyFrames <= 0) return
 
     buf.dirtyFrames -= 1
-    const lerpRate = Math.min(1, delta * 10)
+    const lerpRate = Math.min(1, delta * 9.5)
     let needsMatrixUpdate = false
     let needsColorUpdate = false
-    const forceSync = buf.dirtyFrames >= 43
+    const forceSync = buf.dirtyFrames >= 63
 
     for (let i = 0; i < nodes.length; i++) {
-      const node = nodes[i]
       const cs = buf.currentScales[i]
       const ts = buf.targetScales[i]
       if (Math.abs(cs - ts) > 0.002 || forceSync) {
         buf.currentScales[i] = cs + (ts - cs) * lerpRate
+        needsMatrixUpdate = true
+      }
+
+      const dx = buf.targetPos[i * 3] - buf.currentPos[i * 3]
+      const dy = buf.targetPos[i * 3 + 1] - buf.currentPos[i * 3 + 1]
+      const dz = buf.targetPos[i * 3 + 2] - buf.currentPos[i * 3 + 2]
+      if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) > 0.01 || forceSync) {
+        buf.currentPos[i * 3] += dx * lerpRate
+        buf.currentPos[i * 3 + 1] += dy * lerpRate
+        buf.currentPos[i * 3 + 2] += dz * lerpRate
         needsMatrixUpdate = true
       }
 
@@ -365,7 +457,7 @@ export function FileNodes({
       }
 
       if (needsMatrixUpdate || forceSync) {
-        DUMMY.position.set(node.position[0], node.position[1], node.position[2])
+        DUMMY.position.set(buf.currentPos[i * 3], buf.currentPos[i * 3 + 1], buf.currentPos[i * 3 + 2])
         DUMMY.scale.setScalar(buf.currentScales[i])
         DUMMY.updateMatrix()
         mesh.setMatrixAt(i, DUMMY.matrix)
@@ -379,9 +471,10 @@ export function FileNodes({
     if (needsMatrixUpdate || forceSync) {
       mesh.instanceMatrix.needsUpdate = true
       fMesh.instanceMatrix.needsUpdate = true
+      mesh.computeBoundingSphere()
     }
-    if (needsColorUpdate) {
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+    if (needsColorUpdate && mesh.instanceColor) {
+      mesh.instanceColor.needsUpdate = true
     }
   })
 
@@ -396,11 +489,21 @@ export function FileNodes({
 
   const labeledNodes = useMemo(() => {
     if (!showLabels) return []
+    if (pathTrace?.found) {
+      const pSet = new Set(pathTrace.nodePath)
+      return nodes.filter((n) => pSet.has(n.id) && n.id !== hoveredNodeId)
+    }
     if (selectedNode) {
       const neighbors = new Set<string>([selectedNode.id])
       for (const id of selectedNode.importedBy.slice(0, 4)) neighbors.add(id)
       for (const id of selectedNode.imports.slice(0, 3)) neighbors.add(id)
       return nodes.filter((n) => neighbors.has(n.id) && n.id !== hoveredNodeId)
+    }
+    if (xRayMode === 'health') {
+      return nodes
+        .filter((n) => n.role === 'cycle' || n.role === 'god' || n.role === 'hub')
+        .slice(0, 6)
+        .filter((n) => n.id !== hoveredNodeId)
     }
     if (xRayMode === 'complexity') {
       return [...nodes]
@@ -413,10 +516,11 @@ export function FileNodes({
       .sort((a, b) => b.importedBy.length - a.importedBy.length || b.linesOfCode - a.linesOfCode)
       .slice(0, 6)
       .filter((n) => n.id !== hoveredNodeId)
-  }, [showLabels, selectedNode, nodes, hoveredNodeId, xRayMode])
+  }, [showLabels, pathTrace, selectedNode, nodes, hoveredNodeId, xRayMode])
 
   const getPanX = (node: FileNode): number => {
-    TMP_VEC.set(node.position[0], node.position[1], node.position[2]).project(camera)
+    const p = layoutMode === 'strata' ? node.strataPosition : node.position
+    TMP_VEC.set(p[0], p[1], p[2]).project(camera)
     return Math.max(-1, Math.min(1, TMP_VEC.x))
   }
 
@@ -446,9 +550,19 @@ export function FileNodes({
     onSelectNode(node.id)
   }
 
+  const selPos = selectedNode
+    ? layoutMode === 'strata'
+      ? selectedNode.strataPosition
+      : selectedNode.position
+    : null
+  const hovPos = hoveredNode
+    ? layoutMode === 'strata'
+      ? hoveredNode.strataPosition
+      : hoveredNode.position
+    : null
+
   return (
     <group>
-      {/* Primary PBR Instanced File Nodes */}
       <instancedMesh
         ref={instancedRef}
         args={[sphereGeo, undefined, Math.max(1, nodes.length)]}
@@ -466,7 +580,6 @@ export function FileNodes({
         />
       </instancedMesh>
 
-      {/* Single Batched Custom GLSL Instanced Fresnel Rim-Lighting Layer */}
       <instancedMesh
         ref={fresnelInstancedRef}
         args={[fresnelGeo, fresnelMaterial, Math.max(1, nodes.length)]}
@@ -474,29 +587,40 @@ export function FileNodes({
         raycast={() => null}
       />
 
-      {/* Selected Star Orbital Telemetry Ring */}
-      {selectedNode && (
-        <group position={selectedNode.position}>
-          <mesh ref={ringRef} raycast={() => null}>
+      {selectedNode && selPos && (
+        <group position={selPos}>
+          <mesh ref={ringOuterRef} raycast={() => null}>
             <torusGeometry args={[selectedNode.radius * 2.15, 0.045, 10, 40]} />
             <meshBasicMaterial color="#7dd3fc" toneMapped={false} transparent opacity={0.92} />
           </mesh>
+          <mesh ref={ringInnerRef} raycast={() => null}>
+            <torusGeometry args={[selectedNode.radius * 1.72, 0.03, 8, 32]} />
+            <meshBasicMaterial color="#c084fc" toneMapped={false} transparent opacity={0.75} />
+          </mesh>
+          {xRayMode === 'blast' && (
+            <mesh ref={shockwaveRef} rotation={[Math.PI / 2, 0, 0]} raycast={() => null}>
+              <ringGeometry args={[selectedNode.radius * 1.1, selectedNode.radius * 1.25, 40]} />
+              <meshBasicMaterial
+                color="#ff3b5c"
+                side={THREE.DoubleSide}
+                transparent
+                opacity={0.35}
+                blending={THREE.AdditiveBlending}
+                depthWrite={false}
+                toneMapped={false}
+              />
+            </mesh>
+          )}
         </group>
       )}
 
-      {/* Selective Crisp WebGL Sprite Labels for Hubs & Neighbors */}
       {labeledNodes.map((node) => (
-        <NodeBadge key={`badge-${node.id}`} node={node} />
+        <NodeBadge key={`badge-${node.id}`} node={node} layoutMode={layoutMode} />
       ))}
 
-      {/* Single Crisp Hover Tooltip */}
-      {hoveredNode && (
+      {hoveredNode && hovPos && (
         <Html
-          position={[
-            hoveredNode.position[0],
-            hoveredNode.position[1] + hoveredNode.radius + 1.15,
-            hoveredNode.position[2],
-          ]}
+          position={[hovPos[0], hovPos[1] + hoveredNode.radius + 1.15, hovPos[2]]}
           center
           style={{ pointerEvents: 'none' }}
         >

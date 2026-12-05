@@ -9,16 +9,22 @@ import { SearchTeleportModal } from './components/hud/SearchTeleportModal'
 import { TopCommandBar } from './components/hud/TopCommandBar'
 import { XRayDock } from './components/hud/XRayDock'
 import { buildSampleCosmosGraph, buildSelfGalaxyGraph } from './data/sampleCodebases'
+import {
+  findShortestDependencyPath,
+  generateArchitectureMarkdownReport,
+} from './parser/architectureInsights'
 import { computeBlastRadius } from './parser/dependencyParser'
 import { loadGitHubRepo } from './parser/githubLoader'
 import { loadFromDataTransfer, loadFromFileList, pickLocalDirectory } from './parser/localFolderLoader'
-import type { LoadProgress, RepoGraph, XRayMode } from './types/galaxy'
+import type { DependencyPathResult, LayoutMode, LoadProgress, RepoGraph, XRayMode } from './types/galaxy'
 
 export default function App() {
   const [graph, setGraph] = useState<RepoGraph>(() => buildSampleCosmosGraph())
   const [xRayMode, setXRayMode] = useState<XRayMode>('cosmos')
+  const [layoutMode, setLayoutMode] = useState<LayoutMode>('cosmos')
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null)
+  const [pathTargetId, setPathTargetId] = useState<string | null>(null)
   const [languageFilter, setLanguageFilter] = useState<string | null>(null)
   const [autoOrbit, setAutoOrbit] = useState(true)
   const [showLabels, setShowLabels] = useState(true)
@@ -30,6 +36,7 @@ export default function App() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [githubToken, setGithubToken] = useState('')
   const [teleportTarget, setTeleportTarget] = useState<TeleportTarget | null>(null)
+  const [snapshotNonce, setSnapshotNonce] = useState(0)
 
   const abortRef = useRef<AbortController | null>(null)
   const dirInputRef = useRef<HTMLInputElement>(null)
@@ -44,6 +51,11 @@ export default function App() {
     if (!selectedNodeId) return null
     return computeBlastRadius(graph, selectedNodeId)
   }, [graph, selectedNodeId])
+
+  const pathTrace = useMemo<DependencyPathResult | null>(() => {
+    if (!selectedNodeId || !pathTargetId) return null
+    return findShortestDependencyPath(graph, selectedNodeId, pathTargetId)
+  }, [graph, selectedNodeId, pathTargetId])
 
   const topHubNode = useMemo(() => {
     if (graph.nodes.length === 0) return null
@@ -63,6 +75,7 @@ export default function App() {
     setGraph(nextGraph)
     setSelectedNodeId(null)
     setHoveredNodeId(null)
+    setPathTargetId(null)
     setLanguageFilter(null)
     setErrorMessage(null)
     const spread = Math.max(46, Math.min(115, 28 + Math.sqrt(nextGraph.nodes.length) * 4.5))
@@ -78,7 +91,7 @@ export default function App() {
       const node = graph.nodeMap[nodeId]
       if (!node) return
       setSelectedNodeId(nodeId)
-      const [nx, ny, nz] = node.position
+      const [nx, ny, nz] = layoutMode === 'strata' ? node.strataPosition : node.position
       const dist = Math.hypot(nx, nz)
       const dirX = dist > 0.5 ? nx / dist : 0.45
       const dirZ = dist > 0.5 ? nz / dist : 0.89
@@ -90,7 +103,7 @@ export default function App() {
       })
       spatialAudio.playTeleport()
     },
-    [graph.nodeMap],
+    [graph.nodeMap, layoutMode],
   )
 
   const handleLoadGitHub = useCallback(
@@ -141,6 +154,7 @@ export default function App() {
 
   const handleModeChange = useCallback(
     (mode: XRayMode) => {
+      setPathTargetId(null)
       setXRayMode(mode)
       spatialAudio.playModeShift(mode)
       if (mode === 'blast' && !selectedNodeId && topHubNode) {
@@ -150,6 +164,14 @@ export default function App() {
     [selectedNodeId, topHubNode],
   )
 
+  const handleToggleLayout = useCallback(() => {
+    setLayoutMode((prev) => {
+      const next = prev === 'cosmos' ? 'strata' : 'cosmos'
+      spatialAudio.playModeShift(next === 'strata' ? 'health' : 'cosmos')
+      return next
+    })
+  }, [])
+
   const handleToggleMute = useCallback(() => {
     setMuted((prev) => {
       const next = !prev
@@ -157,6 +179,27 @@ export default function App() {
       return next
     })
   }, [])
+
+  const handleSnapshotDataUrl = useCallback(
+    (dataUrl: string) => {
+      const link = document.createElement('a')
+      link.download = `codegalaxy-${graph.meta.name.replace(/[^a-z0-9-_]/gi, '_')}.png`
+      link.href = dataUrl
+      link.click()
+    },
+    [graph.meta.name],
+  )
+
+  const handleExportReport = useCallback(() => {
+    const md = generateArchitectureMarkdownReport(graph)
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.download = `codegalaxy-audit-${graph.meta.name.replace(/[^a-z0-9-_]/gi, '_')}.md`
+    link.href = url
+    link.click()
+    URL.revokeObjectURL(url)
+  }, [graph])
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -172,11 +215,14 @@ export default function App() {
         setSearchOpen(true)
       } else if (e.key === 'Escape') {
         if (searchOpen) setSearchOpen(false)
+        else if (pathTargetId) setPathTargetId(null)
         else if (selectedNodeId) setSelectedNodeId(null)
       } else if (!isTyping && !searchOpen) {
         if (e.key === '1') handleModeChange('cosmos')
         else if (e.key === '2') handleModeChange('blast')
         else if (e.key === '3') handleModeChange('complexity')
+        else if (e.key === '4') handleModeChange('health')
+        else if (e.key.toLowerCase() === 'v') handleToggleLayout()
         else if (e.key.toLowerCase() === 'l') setShowLabels((v) => !v)
         else if (e.code === 'Space') {
           e.preventDefault()
@@ -186,7 +232,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [searchOpen, selectedNodeId, handleModeChange])
+  }, [searchOpen, pathTargetId, selectedNodeId, handleModeChange, handleToggleLayout])
 
   // Global window drag-and-drop for local project folders
   useEffect(() => {
@@ -266,16 +312,23 @@ export default function App() {
         <GalaxyCanvas
           graph={graph}
           xRayMode={xRayMode}
+          layoutMode={layoutMode}
           selectedNodeId={selectedNodeId}
           hoveredNodeId={hoveredNodeId}
           blastRadius={blastRadius}
+          pathTrace={pathTrace}
           languageFilter={languageFilter}
           autoOrbit={autoOrbit}
           showLabels={showLabels}
           teleportTarget={teleportTarget}
+          snapshotNonce={snapshotNonce}
           onHoverNode={setHoveredNodeId}
-          onSelectNode={(id) => setSelectedNodeId(id)}
+          onSelectNode={(id) => {
+            setPathTargetId(null)
+            setSelectedNodeId(id)
+          }}
           onFpsSample={setFps}
+          onSnapshotDataUrl={handleSnapshotDataUrl}
         />
 
         <TopCommandBar
@@ -302,6 +355,8 @@ export default function App() {
           onToggleLabels={() => setShowLabels((v) => !v)}
           onResetCamera={resetCamera}
           onToggleMute={handleToggleMute}
+          onExportPng={() => setSnapshotNonce((n) => n + 1)}
+          onExportReport={handleExportReport}
         />
 
         <LanguageLegend
@@ -313,23 +368,37 @@ export default function App() {
 
         <XRayDock
           xRayMode={xRayMode}
+          layoutMode={layoutMode}
           selectedNode={selectedNode}
           blastRadius={blastRadius}
+          pathTrace={pathTrace}
+          diagnostics={graph.diagnostics}
           hotspots={graph.hotspots}
           topHubNode={topHubNode}
           onChangeMode={handleModeChange}
+          onToggleLayout={handleToggleLayout}
           onTeleportToNode={teleportToNode}
+          onClearPathTrace={() => setPathTargetId(null)}
         />
 
         <CodePreviewDrawer
           node={selectedNode}
+          allNodes={graph.nodes}
           blastRadius={blastRadius}
           xRayMode={xRayMode}
-          onClose={() => setSelectedNodeId(null)}
+          onClose={() => {
+            setPathTargetId(null)
+            setSelectedNodeId(null)
+          }}
           onTeleportToNode={teleportToNode}
           onInspectBlastRadius={() => {
+            setPathTargetId(null)
             setXRayMode('blast')
             spatialAudio.playModeShift('blast')
+          }}
+          onTracePathTo={(targetId) => {
+            setPathTargetId(targetId)
+            spatialAudio.playTeleport()
           }}
         />
 
