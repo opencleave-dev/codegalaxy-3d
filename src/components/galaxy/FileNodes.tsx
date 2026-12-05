@@ -22,6 +22,7 @@ interface FileNodesProps {
   blastRadius: BlastRadiusResult | null
   pathTrace: DependencyPathResult | null
   languageFilter: string | null
+  folderFilter: string | null
   showLabels: boolean
   onHoverNode: (id: string | null) => void
   onSelectNode: (id: string) => void
@@ -128,6 +129,7 @@ export function FileNodes({
   blastRadius,
   pathTrace,
   languageFilter,
+  folderFilter,
   showLabels,
   onHoverNode,
   onSelectNode,
@@ -333,6 +335,9 @@ export function FileNodes({
             hex = '#334155'
             scale = node.radius * 0.72
           }
+        } else if (folderFilter && node.folder !== folderFilter) {
+          hex = '#1e293b'
+          scale = node.radius * 0.55
         } else if (languageFilter && node.language !== languageFilter) {
           hex = '#1e293b'
           scale = node.radius * 0.55
@@ -390,6 +395,7 @@ export function FileNodes({
     blastRadius,
     pathTrace,
     languageFilter,
+    folderFilter,
   ])
 
   useFrame((state, delta) => {

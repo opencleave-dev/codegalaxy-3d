@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { Flame, Globe, Layers, Radar, Route, ShieldCheck, X, Zap } from 'lucide-react'
+import { ChevronDown, ChevronUp, FileText, Flame, Globe, Layers, Radar, Route, ShieldCheck, X, Zap } from 'lucide-react'
+import { useState } from 'react'
 import type {
   ArchitectureDiagnostics,
   BlastRadiusResult,
@@ -23,6 +24,7 @@ interface XRayDockProps {
   onToggleLayout: () => void
   onTeleportToNode: (id: string) => void
   onClearPathTrace: () => void
+  onExportReport: () => void
 }
 
 const MODES: Array<{
@@ -70,7 +72,9 @@ export function XRayDock({
   onToggleLayout,
   onTeleportToNode,
   onClearPathTrace,
+  onExportReport,
 }: XRayDockProps) {
+  const [auditOpen, setAuditOpen] = useState(false)
   const hasDrawer = Boolean(selectedNode)
   const gradeColor =
     diagnostics.grade.startsWith('A')
@@ -85,44 +89,162 @@ export function XRayDock({
         hasDrawer ? 'hidden md:flex md:pr-[410px] lg:pr-[500px]' : 'flex'
       }`}
     >
+      {/* Expanded Health Audit Popover */}
+      <AnimatePresence>
+        {xRayMode === 'health' && auditOpen && (
+          <motion.div
+            initial={{ opacity: 0, y: 12, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 10, scale: 0.97 }}
+            transition={{ duration: 0.16 }}
+            className="pointer-events-auto w-full max-w-xl rounded-2xl border border-emerald-500/30 bg-slate-950/92 p-3.5 text-xs shadow-2xl backdrop-blur-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-white/10 pb-2">
+              <div className="flex items-center gap-2">
+                <span className={`rounded-lg border px-2 py-0.5 font-mono font-bold ${gradeColor}`}>
+                  {diagnostics.grade} · {diagnostics.healthScore}/100
+                </span>
+                <span className="font-semibold text-white">Architecture Audit Explorer</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={onExportReport}
+                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2 py-1 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/25"
+                >
+                  <FileText className="h-3 w-3" />
+                  Export .md
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAuditOpen(false)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-2.5 grid max-h-48 gap-2.5 overflow-y-auto sm:grid-cols-2">
+              <div>
+                <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-fuchsia-300">
+                  Circular Cycles ({diagnostics.cycles.length})
+                </div>
+                {diagnostics.cycles.length === 0 ? (
+                  <p className="text-[11px] text-slate-500">No circular dependencies detected.</p>
+                ) : (
+                  <div className="space-y-1">
+                    {diagnostics.cycles.slice(0, 4).map((cyc, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => onTeleportToNode(cyc[0])}
+                        className="block w-full truncate rounded-lg border border-fuchsia-500/30 bg-fuchsia-500/10 px-2 py-1 text-left font-mono text-[10px] text-fuchsia-200 hover:bg-fuchsia-500/20"
+                      >
+                        {cyc.map((p) => p.split('/').pop()).join(' ↔ ')}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-rose-300">
+                  God Modules ({diagnostics.godModuleIds.length}) & Orphans ({diagnostics.orphanIds.length})
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {diagnostics.godModuleIds.slice(0, 4).map((id) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => onTeleportToNode(id)}
+                      className="rounded-lg border border-rose-500/35 bg-rose-500/15 px-2 py-0.5 font-mono text-[10px] text-rose-200 hover:bg-rose-500/25"
+                    >
+                      {id.split('/').pop()}
+                    </button>
+                  ))}
+                  {diagnostics.orphanIds.slice(0, 4).map((id) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => onTeleportToNode(id)}
+                      className="rounded-lg border border-slate-500/35 bg-slate-800/80 px-2 py-0.5 font-mono text-[10px] text-slate-300 hover:bg-slate-700"
+                    >
+                      orphan: {id.split('/').pop()}
+                    </button>
+                  ))}
+                  {diagnostics.godModuleIds.length === 0 && diagnostics.orphanIds.length === 0 && (
+                    <p className="text-[11px] text-slate-500">Zero god modules or orphans found.</p>
+                  )}
+                </div>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Contextual Telemetry Banner */}
       <AnimatePresence mode="wait">
-        {pathTrace?.found ? (
-          <motion.div
-            key="path-trace-telemetry"
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 8 }}
-            transition={{ duration: 0.18 }}
-            className="pointer-events-auto flex max-w-3xl flex-wrap items-center justify-center gap-2 rounded-2xl border border-amber-400/40 bg-slate-950/90 px-4 py-2 text-xs shadow-xl backdrop-blur-xl"
-          >
-            <span className="inline-flex items-center gap-1.5 font-semibold text-amber-300">
-              <Route className="h-3.5 w-3.5" />
-              Path ({pathTrace.nodePath.length - 1} hops):
-            </span>
-            <div className="flex flex-wrap items-center gap-1 font-mono text-[11px]">
-              {pathTrace.nodePath.map((id, idx) => (
-                <span key={id} className="inline-flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => onTeleportToNode(id)}
-                    className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-amber-200 hover:bg-amber-500/30"
-                  >
-                    {id.split('/').pop()}
-                  </button>
-                  {idx < pathTrace.nodePath.length - 1 && <span className="text-slate-500">→</span>}
-                </span>
-              ))}
-            </div>
-            <button
-              type="button"
-              onClick={onClearPathTrace}
-              title="Clear Dependency Path"
-              className="ml-1 rounded-lg border border-white/10 p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+        {pathTrace ? (
+          pathTrace.found ? (
+            <motion.div
+              key="path-trace-telemetry"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 8 }}
+              transition={{ duration: 0.18 }}
+              className="pointer-events-auto flex max-w-3xl flex-wrap items-center justify-center gap-2 rounded-2xl border border-amber-400/40 bg-slate-950/90 px-4 py-2 text-xs shadow-xl backdrop-blur-xl"
             >
-              <X className="h-3 w-3" />
-            </button>
-          </motion.div>
+              <span className="inline-flex items-center gap-1.5 font-semibold text-amber-300">
+                <Route className="h-3.5 w-3.5" />
+                Path ({pathTrace.nodePath.length - 1} hops):
+              </span>
+              <div className="flex flex-wrap items-center gap-1 font-mono text-[11px]">
+                {pathTrace.nodePath.map((id, idx) => (
+                  <span key={id} className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => onTeleportToNode(id)}
+                      className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-amber-200 hover:bg-amber-500/30"
+                    >
+                      {id.split('/').pop()}
+                    </button>
+                    {idx < pathTrace.nodePath.length - 1 && <span className="text-slate-500">→</span>}
+                  </span>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={onClearPathTrace}
+                title="Clear Dependency Path"
+                className="ml-1 rounded-lg border border-white/10 p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </motion.div>
+          ) : (
+            <motion.div
+              key="path-trace-missing"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 8 }}
+              transition={{ duration: 0.18 }}
+              className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border border-slate-600/50 bg-slate-950/90 px-4 py-2 text-xs text-slate-300 shadow-xl backdrop-blur-xl"
+            >
+              <Route className="h-3.5 w-3.5 text-slate-400" />
+              <span>
+                No dependency connection between <strong className="font-mono text-white">{pathTrace.fromId.split('/').pop()}</strong> and{' '}
+                <strong className="font-mono text-white">{pathTrace.toId.split('/').pop()}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={onClearPathTrace}
+                className="rounded-lg border border-white/10 px-2 py-0.5 text-[11px] text-slate-300 hover:bg-white/10"
+              >
+                Dismiss
+              </button>
+            </motion.div>
+          )
         ) : xRayMode === 'blast' ? (
           <motion.div
             key="blast-telemetry"
@@ -211,27 +333,25 @@ export function XRayDock({
             </span>
             <span className="text-slate-600">·</span>
             <span className="text-rose-300">
-              <strong>{diagnostics.godModuleIds.length}</strong> god modules
+              <strong>{diagnostics.godModuleIds.length}</strong> god
             </span>
             <span className="text-slate-600">·</span>
             <span className="text-teal-300">
-              <strong>{diagnostics.coreHubIds.length}</strong> core hubs
+              <strong>{diagnostics.coreHubIds.length}</strong> hubs
             </span>
             <span className="text-slate-600">·</span>
             <span className="text-slate-400">
               <strong>{diagnostics.orphanIds.length}</strong> orphans
             </span>
-            {(diagnostics.cycles[0]?.[0] || diagnostics.godModuleIds[0]) && (
-              <button
-                type="button"
-                onClick={() =>
-                  onTeleportToNode(diagnostics.cycles[0]?.[0] ?? diagnostics.godModuleIds[0])
-                }
-                className="rounded-lg border border-fuchsia-400/40 bg-fuchsia-500/15 px-2 py-0.5 font-mono text-[11px] text-fuchsia-200 transition hover:bg-fuchsia-500/25"
-              >
-                Inspect {diagnostics.cycles[0] ? 'Cycle' : 'God Module'}
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setAuditOpen((v) => !v)}
+              aria-expanded={auditOpen}
+              className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-200 transition hover:bg-emerald-500/25"
+            >
+              <span>Audit</span>
+              {auditOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronUp className="h-3 w-3" />}
+            </button>
           </motion.div>
         ) : null}
       </AnimatePresence>
@@ -250,6 +370,7 @@ export function XRayDock({
             <button
               key={mode.id}
               type="button"
+              aria-pressed={active}
               onClick={() => onChangeMode(mode.id)}
               className={`relative flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition ${
                 active ? 'text-white' : 'text-slate-400 hover:text-slate-200'
@@ -272,6 +393,7 @@ export function XRayDock({
 
         <button
           type="button"
+          aria-pressed={layoutMode === 'strata'}
           onClick={onToggleLayout}
           title="Morph between 3D Cosmos clusters and layered Dependency Strata (V)"
           className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${

@@ -2,6 +2,18 @@
 
 All notable changes to **CodeGalaxy 3D** are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.1.0] - 2026-12-05
+
+### Added
+- **Interactive Architecture Audit Explorer**: Collapsible Health X-Ray audit panel listing every circular dependency ring, God Module, and orphan file with one-click teleport and `.md` export.
+- **Folder Clusters Filter Tab**: Switch the bottom-left legend between **Languages** and **Folders** to isolate any directory cluster and its cross-folder energy beams in 3D.
+- **Strata Layer Guide Labels**: Dynamic height-calibrated **Core Foundations**, **Services & Middleware**, and **Entry & UI Consumers** WebGL stratum badges in Strata View.
+- **Disconnected Path Feedback & Accessibility**: Clear feedback banner when two modules have no dependency path, `Esc`/`Enter`/autoFocus in the Trace Path picker, and `aria-modal` / `aria-pressed` / `aria-expanded` attributes.
+
+### Changed
+- **Synchronized Strata Beam Morphing**: Bezier energy beam curves now interpolate in lockstep with node positions when toggling between **3D Cosmos** and **Strata View**.
+- **Built-In Demo Enrichment**: Added `NavigationMesh.ts` cycle and `DeprecatedBridge.ts` orphan in `Nexus Spatial Engine` so Health X-Ray demonstrates all architectural roles on initial load.
+
 ## [2.0.0] - 2026-12-05
 
 ### Added

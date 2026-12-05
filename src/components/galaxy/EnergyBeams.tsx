@@ -23,12 +23,106 @@ interface EnergyBeamsProps {
   pathTrace: DependencyPathResult | null
   diagnostics: ArchitectureDiagnostics
   languageFilter: string | null
+  folderFilter: string | null
 }
 
 const SEGMENTS_PER_EDGE = 16
 const VERTS_PER_SEG = 4
 const TRIS_PER_SEG = 4
 const BEAM_HALF_WIDTH = 0.115
+
+function buildCurvePositions(
+  validEdges: DependencyEdge[],
+  nodeMap: Record<string, FileNode>,
+  mode: LayoutMode,
+): Float32Array {
+  const edgeCount = validEdges.length
+  const vertsPerEdge = (SEGMENTS_PER_EDGE + 1) * VERTS_PER_SEG
+  const out = new Float32Array(edgeCount * vertsPerEdge * 3)
+
+  const p0 = new THREE.Vector3()
+  const p1 = new THREE.Vector3()
+  const mid = new THREE.Vector3()
+  const ctrl = new THREE.Vector3()
+  const chord = new THREE.Vector3()
+  const up = new THREE.Vector3(0, 1, 0)
+  const perpA = new THREE.Vector3()
+  const perpB = new THREE.Vector3()
+  const tangent = new THREE.Vector3()
+  const pt = new THREE.Vector3()
+  const prevPt = new THREE.Vector3()
+
+  for (let eIdx = 0; eIdx < edgeCount; eIdx++) {
+    const edge = validEdges[eIdx]
+    const importer = nodeMap[edge.source]
+    const provider = nodeMap[edge.target]
+
+    const posA = mode === 'strata' ? provider.strataPosition : provider.position
+    const posB = mode === 'strata' ? importer.strataPosition : importer.position
+
+    p0.set(posA[0], posA[1], posA[2])
+    p1.set(posB[0], posB[1], posB[2])
+
+    chord.subVectors(p1, p0)
+    const dist = Math.max(0.5, chord.length())
+    mid.addVectors(p0, p1).multiplyScalar(0.5)
+
+    perpA.crossVectors(chord, up)
+    if (perpA.lengthSq() < 0.001) perpA.set(1, 0, 0)
+    perpA.normalize()
+
+    const swirlSign = eIdx % 2 === 0 ? 1 : -1
+    const arcHeight = Math.min(7.5, dist * 0.22)
+    ctrl.copy(mid).addScaledVector(perpA, swirlSign * arcHeight * 0.65)
+    if (mode === 'cosmos') ctrl.y += arcHeight * 0.55
+
+    const vBase = eIdx * vertsPerEdge
+    for (let s = 0; s <= SEGMENTS_PER_EDGE; s++) {
+      const t = s / SEGMENTS_PER_EDGE
+      const inv = 1 - t
+
+      pt.set(
+        inv * inv * p0.x + 2 * inv * t * ctrl.x + t * t * p1.x,
+        inv * inv * p0.y + 2 * inv * t * ctrl.y + t * t * p1.y,
+        inv * inv * p0.z + 2 * inv * t * ctrl.z + t * t * p1.z,
+      )
+
+      tangent.set(
+        2 * inv * (ctrl.x - p0.x) + 2 * t * (p1.x - ctrl.x),
+        2 * inv * (ctrl.y - p0.y) + 2 * t * (p1.y - ctrl.y),
+        2 * inv * (ctrl.z - p0.z) + 2 * t * (p1.z - ctrl.z),
+      )
+      if (tangent.lengthSq() < 0.0001) tangent.subVectors(pt, prevPt)
+      tangent.normalize()
+      prevPt.copy(pt)
+
+      perpA.crossVectors(tangent, up)
+      if (perpA.lengthSq() < 0.001) {
+        perpA.crossVectors(tangent, new THREE.Vector3(1, 0, 0))
+      }
+      perpA.normalize()
+      perpB.crossVectors(tangent, perpA).normalize()
+
+      const sv = vBase + s * VERTS_PER_SEG
+      const offsets4 = [
+        [-1, perpA],
+        [1, perpA],
+        [-1, perpB],
+        [1, perpB],
+      ] as const
+
+      for (let k = 0; k < 4; k++) {
+        const [sign, axis] = offsets4[k]
+        const vi = sv + k
+        out[vi * 3] = pt.x + axis.x * sign * BEAM_HALF_WIDTH
+        out[vi * 3 + 1] = pt.y + axis.y * sign * BEAM_HALF_WIDTH
+        out[vi * 3 + 2] = pt.z + axis.z * sign * BEAM_HALF_WIDTH
+      }
+    }
+  }
+
+  return out
+}
 
 export function EnergyBeams({
   edges,
@@ -41,22 +135,27 @@ export function EnergyBeams({
   pathTrace,
   diagnostics,
   languageFilter,
+  folderFilter,
 }: EnergyBeamsProps) {
   const meshRef = useRef<THREE.Mesh>(null)
   const material = useMemo(() => createEnergyBeamMaterial(), [])
   const materialRef = useRef(material)
+  const morphRef = useRef(layoutMode === 'strata' ? 1 : 0)
 
   const validEdges = useMemo(
     () => edges.filter((e) => Boolean(nodeMap[e.source]) && Boolean(nodeMap[e.target])),
     [edges, nodeMap],
   )
 
-  const { geometry, edgeOffsets } = useMemo(() => {
+  const { geometry, edgeOffsets, cosmosPositions, strataPositions } = useMemo(() => {
     const edgeCount = validEdges.length
     const vertsPerEdge = (SEGMENTS_PER_EDGE + 1) * VERTS_PER_SEG
     const indicesPerEdge = SEGMENTS_PER_EDGE * TRIS_PER_SEG * 3
 
-    const positions = new Float32Array(edgeCount * vertsPerEdge * 3)
+    const cosmosPos = buildCurvePositions(validEdges, nodeMap, 'cosmos')
+    const strataPos = buildCurvePositions(validEdges, nodeMap, 'strata')
+    const positions = new Float32Array(cosmosPos)
+
     const progresses = new Float32Array(edgeCount * vertsPerEdge)
     const crosses = new Float32Array(edgeCount * vertsPerEdge)
     const colors = new Float32Array(edgeCount * vertsPerEdge * 3)
@@ -64,49 +163,12 @@ export function EnergyBeams({
     const intensities = new Float32Array(edgeCount * vertsPerEdge)
     const indices = new Uint32Array(edgeCount * indicesPerEdge)
 
-    const p0 = new THREE.Vector3()
-    const p1 = new THREE.Vector3()
-    const mid = new THREE.Vector3()
-    const ctrl = new THREE.Vector3()
-    const chord = new THREE.Vector3()
-    const up = new THREE.Vector3(0, 1, 0)
-    const perpA = new THREE.Vector3()
-    const perpB = new THREE.Vector3()
-    const tangent = new THREE.Vector3()
-    const pt = new THREE.Vector3()
-    const prevPt = new THREE.Vector3()
     const baseColor = new THREE.Color()
-
     const offsets: Array<{ startVert: number; vertCount: number }> = []
 
     for (let eIdx = 0; eIdx < edgeCount; eIdx++) {
       const edge = validEdges[eIdx]
-      const importer = nodeMap[edge.source]
       const provider = nodeMap[edge.target]
-
-      const posA = layoutMode === 'strata' ? provider.strataPosition : provider.position
-      const posB = layoutMode === 'strata' ? importer.strataPosition : importer.position
-
-      p0.set(posA[0], posA[1], posA[2])
-      p1.set(posB[0], posB[1], posB[2])
-
-      chord.subVectors(p1, p0)
-      const dist = Math.max(0.5, chord.length())
-      mid.addVectors(p0, p1).multiplyScalar(0.5)
-
-      perpA.crossVectors(chord, up)
-      if (perpA.lengthSq() < 0.001) {
-        perpA.set(1, 0, 0)
-      }
-      perpA.normalize()
-
-      const swirlSign = eIdx % 2 === 0 ? 1 : -1
-      const arcHeight = Math.min(7.5, dist * 0.22)
-      ctrl.copy(mid).addScaledVector(perpA, swirlSign * arcHeight * 0.65)
-      if (layoutMode === 'cosmos') {
-        ctrl.y += arcHeight * 0.55
-      }
-
       baseColor.set(provider.color)
       const seed = (eIdx * 0.6180339887) % 1
 
@@ -116,49 +178,13 @@ export function EnergyBeams({
 
       for (let s = 0; s <= SEGMENTS_PER_EDGE; s++) {
         const t = s / SEGMENTS_PER_EDGE
-        const inv = 1 - t
-
-        pt.set(
-          inv * inv * p0.x + 2 * inv * t * ctrl.x + t * t * p1.x,
-          inv * inv * p0.y + 2 * inv * t * ctrl.y + t * t * p1.y,
-          inv * inv * p0.z + 2 * inv * t * ctrl.z + t * t * p1.z,
-        )
-
-        tangent.set(
-          2 * inv * (ctrl.x - p0.x) + 2 * t * (p1.x - ctrl.x),
-          2 * inv * (ctrl.y - p0.y) + 2 * t * (p1.y - ctrl.y),
-          2 * inv * (ctrl.z - p0.z) + 2 * t * (p1.z - ctrl.z),
-        )
-        if (tangent.lengthSq() < 0.0001) {
-          tangent.subVectors(pt, prevPt)
-        }
-        tangent.normalize()
-        prevPt.copy(pt)
-
-        perpA.crossVectors(tangent, up)
-        if (perpA.lengthSq() < 0.001) {
-          perpA.crossVectors(tangent, new THREE.Vector3(1, 0, 0))
-        }
-        perpA.normalize()
-        perpB.crossVectors(tangent, perpA).normalize()
-
         const sv = vBase + s * VERTS_PER_SEG
-        const offsets4 = [
-          [-1, perpA],
-          [1, perpA],
-          [-1, perpB],
-          [1, perpB],
-        ] as const
+        const signs = [-1, 1, -1, 1] as const
 
         for (let k = 0; k < 4; k++) {
-          const [sign, axis] = offsets4[k]
           const vi = sv + k
-          positions[vi * 3] = pt.x + axis.x * sign * BEAM_HALF_WIDTH
-          positions[vi * 3 + 1] = pt.y + axis.y * sign * BEAM_HALF_WIDTH
-          positions[vi * 3 + 2] = pt.z + axis.z * sign * BEAM_HALF_WIDTH
-
           progresses[vi] = t
-          crosses[vi] = sign
+          crosses[vi] = signs[k]
           colors[vi * 3] = baseColor.r
           colors[vi * 3 + 1] = baseColor.g
           colors[vi * 3 + 2] = baseColor.b
@@ -203,8 +229,13 @@ export function EnergyBeams({
     geo.setAttribute('aIntensity', new THREE.BufferAttribute(intensities, 1))
     geo.setIndex(new THREE.BufferAttribute(indices, 1))
 
-    return { geometry: geo, edgeOffsets: offsets }
-  }, [validEdges, nodeMap, layoutMode])
+    return {
+      geometry: geo,
+      edgeOffsets: offsets,
+      cosmosPositions: cosmosPos,
+      strataPositions: strataPos,
+    }
+  }, [validEdges, nodeMap])
 
   useEffect(() => {
     const activeGeo = meshRef.current?.geometry
@@ -271,6 +302,12 @@ export function EnergyBeams({
         } else {
           intensity = 0.16
         }
+      } else if (folderFilter) {
+        if (provider.folder === folderFilter || importer.folder === folderFilter) {
+          intensity = 1.3
+        } else {
+          intensity = 0.07
+        }
       } else if (languageFilter) {
         if (provider.language === languageFilter || importer.language === languageFilter) {
           intensity = 1.15
@@ -294,13 +331,13 @@ export function EnergyBeams({
     edgeOffsets,
     nodeMap,
     xRayMode,
-    layoutMode,
     selectedNodeId,
     hoveredNodeId,
     blastRadius,
     pathTrace,
     diagnostics,
     languageFilter,
+    folderFilter,
   ])
 
   useEffect(() => {
@@ -315,8 +352,27 @@ export function EnergyBeams({
     }
   }, [material])
 
-  useFrame((state) => {
+  useFrame((state, delta) => {
     materialRef.current.uniforms.uTime.value = state.clock.elapsedTime
+
+    // Synchronize Bezier curves smoothly when morphing between 3D Cosmos and Strata View
+    const targetMorph = layoutMode === 'strata' ? 1 : 0
+    if (Math.abs(morphRef.current - targetMorph) > 0.001) {
+      const rate = Math.min(1, delta * 9.5)
+      morphRef.current += (targetMorph - morphRef.current) * rate
+      if (Math.abs(morphRef.current - targetMorph) <= 0.001) {
+        morphRef.current = targetMorph
+      }
+      const m = morphRef.current
+      const posAttr = meshRef.current?.geometry.getAttribute('position') as THREE.BufferAttribute | undefined
+      if (posAttr) {
+        const arr = posAttr.array as Float32Array
+        for (let k = 0; k < arr.length; k++) {
+          arr[k] = cosmosPositions[k] + (strataPositions[k] - cosmosPositions[k]) * m
+        }
+        posAttr.needsUpdate = true
+      }
+    }
   })
 
   if (validEdges.length === 0) return null

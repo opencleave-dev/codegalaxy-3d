@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { buildSampleCosmosGraph } from '../src/data/sampleCodebases'
 import {
   findShortestDependencyPath,
   generateArchitectureMarkdownReport,
@@ -86,5 +87,15 @@ describe('V2 architectureInsights & strata layout', () => {
     expect(md).toContain('Architecture Health')
     expect(md).toContain('| Language | Files |')
     expect(md).toContain('`core.ts`')
+  })
+
+  it('surfaces cycle, god module, core hubs, and orphan diagnostics in built-in sample cosmos', () => {
+    const sample = buildSampleCosmosGraph()
+    expect(sample.diagnostics.cycles.length).toBeGreaterThanOrEqual(1)
+    expect(sample.diagnostics.cycleNodeIds.has('src/ai/PathfinderAgent.ts')).toBe(true)
+    expect(sample.diagnostics.cycleNodeIds.has('src/ai/NavigationMesh.ts')).toBe(true)
+    expect(sample.diagnostics.orphanIds).toContain('src/core/DeprecatedBridge.ts')
+    expect(sample.diagnostics.coreHubIds).toContain('src/core/EventBus.ts')
+    expect(sample.diagnostics.godModuleIds).toContain('src/renderer/PipelineOrchestrator.ts')
   })
 })

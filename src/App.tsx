@@ -26,6 +26,7 @@ export default function App() {
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null)
   const [pathTargetId, setPathTargetId] = useState<string | null>(null)
   const [languageFilter, setLanguageFilter] = useState<string | null>(null)
+  const [folderFilter, setFolderFilter] = useState<string | null>(null)
   const [autoOrbit, setAutoOrbit] = useState(true)
   const [showLabels, setShowLabels] = useState(true)
   const [muted, setMuted] = useState(false)
@@ -77,6 +78,7 @@ export default function App() {
     setHoveredNodeId(null)
     setPathTargetId(null)
     setLanguageFilter(null)
+    setFolderFilter(null)
     setErrorMessage(null)
     const spread = Math.max(46, Math.min(115, 28 + Math.sqrt(nextGraph.nodes.length) * 4.5))
     setTeleportTarget({
@@ -318,6 +320,7 @@ export default function App() {
           blastRadius={blastRadius}
           pathTrace={pathTrace}
           languageFilter={languageFilter}
+          folderFilter={folderFilter}
           autoOrbit={autoOrbit}
           showLabels={showLabels}
           teleportTarget={teleportTarget}
@@ -361,9 +364,18 @@ export default function App() {
 
         <LanguageLegend
           languages={graph.languageBreakdown}
-          activeFilter={languageFilter}
+          folders={graph.folders}
+          activeLanguage={languageFilter}
+          activeFolder={folderFilter}
           hasOpenDrawer={Boolean(selectedNode)}
-          onToggleFilter={(lang) => setLanguageFilter((curr) => (curr === lang ? null : lang))}
+          onToggleLanguage={(lang) => {
+            setFolderFilter(null)
+            setLanguageFilter((curr) => (curr === lang ? null : lang))
+          }}
+          onToggleFolder={(folderId) => {
+            setLanguageFilter(null)
+            setFolderFilter((curr) => (curr === folderId ? null : folderId))
+          }}
         />
 
         <XRayDock
@@ -379,6 +391,7 @@ export default function App() {
           onToggleLayout={handleToggleLayout}
           onTeleportToNode={teleportToNode}
           onClearPathTrace={() => setPathTargetId(null)}
+          onExportReport={handleExportReport}
         />
 
         <CodePreviewDrawer

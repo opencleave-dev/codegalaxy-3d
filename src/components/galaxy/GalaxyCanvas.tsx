@@ -32,6 +32,7 @@ interface GalaxyCanvasProps {
   blastRadius: BlastRadiusResult | null
   pathTrace: DependencyPathResult | null
   languageFilter: string | null
+  folderFilter: string | null
   autoOrbit: boolean
   showLabels: boolean
   teleportTarget: TeleportTarget | null
@@ -50,7 +51,40 @@ interface CameraRigProps {
   onSnapshotDataUrl: (dataUrl: string) => void
 }
 
-function StrataGuides({ visible, radius }: { visible: boolean; radius: number }) {
+function createStrataLabelTexture(label: string, colorHex: string): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas')
+  canvas.width = 512
+  canvas.height = 80
+  const ctx = canvas.getContext('2d')!
+  ctx.clearRect(0, 0, canvas.width, canvas.height)
+
+  ctx.font = '700 22px Inter, system-ui, -apple-system, sans-serif'
+  const w = Math.min(440, ctx.measureText(label).width) + 42
+  const h = 42
+  const x = (canvas.width - w) / 2
+  const y = (canvas.height - h) / 2
+
+  ctx.fillStyle = 'rgba(5, 10, 24, 0.82)'
+  ctx.beginPath()
+  ctx.roundRect(x, y, w, h, 21)
+  ctx.fill()
+
+  ctx.strokeStyle = `${colorHex}66`
+  ctx.lineWidth = 1.75
+  ctx.stroke()
+
+  ctx.fillStyle = colorHex
+  ctx.textBaseline = 'middle'
+  ctx.textAlign = 'center'
+  ctx.fillText(label, canvas.width / 2, canvas.height / 2 + 1)
+
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.needsUpdate = true
+  return tex
+}
+
+function StrataGuides({ visible, radius, nodeCount }: { visible: boolean; radius: number; nodeCount: number }) {
   const ringGeo = useMemo(() => {
     const pts: THREE.Vector3[] = []
     for (let i = 0; i <= 72; i++) {
@@ -60,24 +94,39 @@ function StrataGuides({ visible, radius }: { visible: boolean; radius: number })
     return new THREE.BufferGeometry().setFromPoints(pts)
   }, [])
 
+  const layerLabels = useMemo(
+    () => [
+      { id: 'entry', text: 'ENTRY & UI CONSUMERS', color: '#818cf8', tex: createStrataLabelTexture('ENTRY & UI CONSUMERS', '#818cf8') },
+      { id: 'domain', text: 'SERVICES & MIDDLEWARE', color: '#38bdf8', tex: createStrataLabelTexture('SERVICES & MIDDLEWARE', '#38bdf8') },
+      { id: 'core', text: 'CORE FOUNDATIONS', color: '#2dd4bf', tex: createStrataLabelTexture('CORE FOUNDATIONS', '#2dd4bf') },
+    ],
+    [],
+  )
+
   useEffect(() => {
-    return () => ringGeo.dispose()
-  }, [ringGeo])
+    return () => {
+      ringGeo.dispose()
+      for (const lbl of layerLabels) lbl.tex.dispose()
+    }
+  }, [ringGeo, layerLabels])
 
   if (!visible) return null
 
-  const levels = [
-    { y: -12, color: '#2dd4bf' },
-    { y: 0, color: '#38bdf8' },
-    { y: 12, color: '#818cf8' },
-  ]
+  const strataHeight = Math.max(22, Math.min(42, 16 + Math.sqrt(Math.max(1, nodeCount)) * 2.2))
+  const half = strataHeight * 0.42
+  const ys = [half, 0, -half]
 
   return (
     <group>
-      {levels.map((lvl) => (
-        <lineLoop key={lvl.y} geometry={ringGeo} position={[0, lvl.y, 0]} scale={radius}>
-          <lineBasicMaterial color={lvl.color} transparent opacity={0.18} depthWrite={false} />
-        </lineLoop>
+      {layerLabels.map((lvl, idx) => (
+        <group key={lvl.id} position={[0, ys[idx], 0]}>
+          <lineLoop geometry={ringGeo} scale={radius}>
+            <lineBasicMaterial color={lvl.color} transparent opacity={0.22} depthWrite={false} />
+          </lineLoop>
+          <sprite position={[-radius * 0.88, 1.2, 0]} scale={[8.8, 1.38, 1]}>
+            <spriteMaterial map={lvl.tex} transparent depthWrite={false} opacity={0.86} />
+          </sprite>
+        </group>
       ))}
     </group>
   )
@@ -196,6 +245,7 @@ export function GalaxyCanvas({
   blastRadius,
   pathTrace,
   languageFilter,
+  folderFilter,
   autoOrbit,
   showLabels,
   teleportTarget,
@@ -232,7 +282,7 @@ export function GalaxyCanvas({
 
         <CosmicBackdrop />
 
-        <StrataGuides visible={layoutMode === 'strata'} radius={strataRadius} />
+        <StrataGuides visible={layoutMode === 'strata'} radius={strataRadius} nodeCount={graph.nodes.length} />
 
         <FolderNebulae
           folders={graph.folders}
@@ -253,6 +303,7 @@ export function GalaxyCanvas({
           pathTrace={pathTrace}
           diagnostics={graph.diagnostics}
           languageFilter={languageFilter}
+          folderFilter={folderFilter}
         />
 
         <FileNodes
@@ -264,6 +315,7 @@ export function GalaxyCanvas({
           blastRadius={blastRadius}
           pathTrace={pathTrace}
           languageFilter={languageFilter}
+          folderFilter={folderFilter}
           showLabels={showLabels}
           onHoverNode={onHoverNode}
           onSelectNode={(id) => onSelectNode(id)}

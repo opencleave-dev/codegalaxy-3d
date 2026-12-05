@@ -76,6 +76,9 @@ function SearchTeleportBody({
         exit={{ opacity: 0, y: -12, scale: 0.96 }}
         transition={{ type: 'spring', stiffness: 320, damping: 26 }}
         onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Search and teleport to file"
         className="w-full max-w-xl overflow-hidden rounded-2xl border border-white/15 bg-slate-950/95 shadow-[0_24px_80px_rgba(0,0,0,0.8)] backdrop-blur-2xl"
       >
         <div className="flex items-center gap-3 border-b border-white/10 px-4 py-3">

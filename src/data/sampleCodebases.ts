@@ -649,16 +649,19 @@ export class SpatialSoundEngine {
   },
   {
     path: 'src/ai/PathfinderAgent.ts',
-    sizeBytes: 1350,
+    sizeBytes: 1380,
     content: `import { SceneGraph } from '../core/SceneGraph'
 import { distance3D, type Vec3 } from '../core/MathTypes'
 import { eventBus } from '../core/EventBus'
+import { NavigationMesh } from './NavigationMesh'
 
 export class PathfinderAgent {
   private graph: SceneGraph
+  private navMesh: NavigationMesh
 
   constructor(graph: SceneGraph) {
     this.graph = graph
+    this.navMesh = new NavigationMesh(this)
   }
 
   computeNextWaypoint(from: Vec3, goal: Vec3): Vec3 {
@@ -670,12 +673,43 @@ export class PathfinderAgent {
         message: \`Agent arrived near \${nearest.label}\`,
       })
     }
-    return [
+    return this.navMesh.snapToWalkable([
       (from[0] + goal[0]) * 0.5,
       (from[1] + goal[1]) * 0.5,
       (from[2] + goal[2]) * 0.5,
-    ]
+    ])
   }
+}`,
+  },
+  {
+    path: 'src/ai/NavigationMesh.ts',
+    sizeBytes: 620,
+    content: `import type { Vec3 } from '../core/MathTypes'
+import { PathfinderAgent } from './PathfinderAgent'
+
+/**
+ * Runtime navmesh helper creating a classic mutual dependency cycle with PathfinderAgent.
+ */
+export class NavigationMesh {
+  readonly agent: PathfinderAgent
+
+  constructor(agent: PathfinderAgent) {
+    this.agent = agent
+  }
+
+  snapToWalkable(point: Vec3): Vec3 {
+    return [point[0], Math.max(0, point[1]), point[2]]
+  }
+}`,
+  },
+  {
+    path: 'src/core/DeprecatedBridge.ts',
+    sizeBytes: 480,
+    content: `/**
+ * Unreferenced legacy bridge module flagged by V2 Architecture Health as an orphan.
+ */
+export function legacySyncStub(channel: string): string {
+  return \`legacy:\${channel}\`
 }`,
   },
   {

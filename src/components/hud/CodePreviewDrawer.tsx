@@ -198,26 +198,43 @@ export function CodePreviewDrawer({
               <div className="absolute left-4 right-4 top-full z-20 mt-1 rounded-xl border border-amber-400/35 bg-slate-950/98 p-2 shadow-2xl backdrop-blur-xl">
                 <input
                   type="text"
+                  autoFocus
                   value={traceQuery}
                   onChange={(e) => setTraceQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      e.stopPropagation()
+                      setTracePickerOpen(false)
+                    } else if (e.key === 'Enter' && traceCandidates[0]) {
+                      e.preventDefault()
+                      onTracePathTo(traceCandidates[0].id)
+                      setTracePickerOpen(false)
+                    }
+                  }}
                   placeholder={`Trace dependency path from ${node.name} to...`}
                   className="h-7 w-full rounded-lg border border-white/10 bg-slate-900 px-2.5 font-mono text-[11px] text-slate-100 placeholder-slate-500 outline-none focus:border-amber-400/50"
                 />
                 <div className="mt-1.5 max-h-40 overflow-y-auto space-y-0.5">
-                  {traceCandidates.map((cand) => (
-                    <button
-                      key={cand.id}
-                      type="button"
-                      onClick={() => {
-                        onTracePathTo(cand.id)
-                        setTracePickerOpen(false)
-                      }}
-                      className="flex w-full items-center justify-between rounded-lg px-2 py-1 text-left font-mono text-[11px] text-slate-200 hover:bg-amber-500/15"
-                    >
-                      <span className="truncate">{cand.id}</span>
-                      <span className="ml-2 shrink-0 text-[10px] text-amber-300">Trace →</span>
-                    </button>
-                  ))}
+                  {traceCandidates.length === 0 ? (
+                    <div className="px-2 py-2 text-center text-[11px] text-slate-500">
+                      No matching target files.
+                    </div>
+                  ) : (
+                    traceCandidates.map((cand) => (
+                      <button
+                        key={cand.id}
+                        type="button"
+                        onClick={() => {
+                          onTracePathTo(cand.id)
+                          setTracePickerOpen(false)
+                        }}
+                        className="flex w-full items-center justify-between rounded-lg px-2 py-1 text-left font-mono text-[11px] text-slate-200 hover:bg-amber-500/15"
+                      >
+                        <span className="truncate">{cand.id}</span>
+                        <span className="ml-2 shrink-0 text-[10px] text-amber-300">Trace →</span>
+                      </button>
+                    ))
+                  )}
                 </div>
               </div>
             )}
