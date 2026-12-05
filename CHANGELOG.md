@@ -1,0 +1,31 @@
+# Changelog
+
+All notable changes to **CodeGalaxy 3D** are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
+
+## [1.1.0] - 2026-12-05
+
+### Added
+- **Enterprise Engineering & Governance**: Added GitHub Actions CI (`typecheck`, `oxlint --deny-warnings`, `vitest`, `vite build`), GitHub Pages workflow, Dependabot config, Issue/PR templates, `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, and `docs/ARCHITECTURE.md`.
+- **Automated Test Suite**: Added Vitest suites covering `dependencyParser`, `computeBlastRadius`, `runForceLayout`, `parseGitHubUrl`, language detection, and formatting utilities (`tests/*.test.ts`).
+- **Self-Package & Subpath Resolution**: Resolved `package.json` self-imports (e.g. `zustand`, `zustand/middleware`) and same-directory `#include` headers in `dependencyParser.ts`.
+- **X-Ray Drawer Insights**: Added `Exported API` symbol extraction and multi-hop `L2+` **Transitive Cascade** chips to `CodePreviewDrawer.tsx`.
+- **Hub Labels & Shortcuts**: Added toggleable 3D file hub labels (`L`), X-Ray hotkeys (`1` / `2` / `3`), `Space` orbit toggle, and a `?` shortcuts popover.
+
+### Changed
+- **Instanced Fresnel Pipeline**: Consolidated per-node Fresnel highlights into a single `InstancedMesh` shader pass with `InstancedBufferAttribute`s (`aRimColor`, `aRimIntensity`) and eliminated idle per-frame matrix uploads.
+- **Fast Harmonic Nebula Backdrop**: Replaced per-pixel 3D hash FBM sky dome math with a smooth harmonic cloud shader and capped starfield count to `1,800` crisp stars.
+- **Bundle Code Splitting**: Replaced full `highlight.js` with `highlight.js/lib/core` (26 languages, shrinking highlight bundle from `920 kB` to `130 kB`) and configured Rolldown vendor chunks (`three-core`, `r3f-post`, `highlight-vendor`, `ui-vendor`).
+
+### Fixed
+- Fixed `@/` and `~/` alias resolution inside `resolveImportTarget` when importing from nested directories.
+- Fixed same-directory GLSL/C `#include "file.glsl"` resolution.
+- Resolved all React Compiler immutability and `setState`-in-effect warnings so `oxlint --deny-warnings` exits cleanly with zero warnings.
+
+## [1.0.0] - 2026-12-05
+
+### Added
+- Initial public release of **CodeGalaxy 3D**:
+  - Instant GitHub REST API repository loader + File System Access API drag-and-drop local folder loader.
+  - Deterministic 3D force-directed graph layout with glowing folder nebulae, PBR-shaded file nodes, and animated curved Bezier plasma energy beams.
+  - Custom GLSL shaders for cosmic backdrop/starfield, energy beams, and Fresnel rim-lighting, paired with HDR selective bloom and ACES Filmic tone mapping.
+  - Developer X-Ray modes (**Cosmos**, **Blast Radius**, **Complexity Heatmap**), `Cmd+K` **Search & Teleport**, **Live Code Preview** drawer, and Web Audio API spatial sound synthesizer.

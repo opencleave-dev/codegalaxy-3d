@@ -1,0 +1,49 @@
+name: Bug Report
+description: Report a rendering issue, parser bug, or UI regression in CodeGalaxy 3D.
+title: '[Bug]: '
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve **CodeGalaxy 3D**. Please share clear reproduction steps so maintainers can investigate quickly.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Concise description of the bug and any console/WebGL errors observed.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open CodeGalaxy 3D
+        2. Paste repository URL or switch to Blast Radius mode
+        3. Observe error...
+    validations:
+      required: true
+  - type: input
+    id: repo-target
+    attributes:
+      label: Target Repository or Language (if applicable)
+      placeholder: e.g. owner/repo or Rust workspace
+  - type: dropdown
+    id: browser
+    attributes:
+      label: Browser & Platform
+      options:
+        - Chrome / Edge (Desktop)
+        - Firefox (Desktop)
+        - Safari (macOS)
+        - Other
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Verification
+      options:
+        - label: I checked the browser console for WebGL/GLSL or JavaScript errors.
+          required: true

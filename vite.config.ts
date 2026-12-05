@@ -4,6 +4,7 @@ import { defineConfig } from 'vite'
 
 // https://vite.dev/config/
 export default defineConfig({
+  base: process.env.GITHUB_PAGES === 'true' ? '/codegalaxy-3d/' : '/',
   plugins: [react(), tailwindcss()],
   build: {
     chunkSizeWarningLimit: 900,

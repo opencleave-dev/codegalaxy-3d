@@ -195,6 +195,7 @@ function extractExportSymbols(content: string, filePath: string): string[] {
 function resolveImportTarget(
   fromPath: string,
   rawSpec: string,
+  kind: DependencyKind,
   allPaths: Set<string>,
   suffixLookup: Map<string, string>,
   packageMappings: PackageSelfMapping[],
@@ -235,8 +236,20 @@ function resolveImportTarget(
 
   let cleanSpec = rawSpec.split('?')[0].split('#')[0]
   if (cleanSpec.startsWith('@/') || cleanSpec.startsWith('~/')) {
-    cleanSpec = `src/${cleanSpec.slice(2)}`
-  } else if (!cleanSpec.startsWith('.') && !cleanSpec.startsWith('/')) {
+    return tryResolveExact(normalizePath(`src/${cleanSpec.slice(2)}`), allPaths)
+  }
+
+  if (!cleanSpec.startsWith('.') && !cleanSpec.startsWith('/')) {
+    // Check same-directory relative #include "header.h" / "noise.glsl"
+    if (kind === 'include') {
+      const fromDir = getFolder(fromPath)
+      const localInc = tryResolveExact(
+        normalizePath(fromDir === '(root)' ? cleanSpec : `${fromDir}/${cleanSpec}`),
+        allPaths,
+      )
+      if (localInc) return localInc
+    }
+
     // Check self-package / workspace imports (e.g. `zustand`, `zustand/middleware`)
     for (const pkg of packageMappings) {
       if (cleanSpec === pkg.packageName && pkg.entryPoint) {
@@ -251,9 +264,9 @@ function resolveImportTarget(
       }
     }
 
-    const directRoot = tryResolveExact(cleanSpec, allPaths)
+    const directRoot = tryResolveExact(normalizePath(cleanSpec), allPaths)
     if (directRoot) return directRoot
-    return null
+    return kind === 'include' ? suffixLookup.get(normalizePath(cleanSpec)) ?? null : null
   }
 
   const fromDir = getFolder(fromPath)
@@ -326,7 +339,7 @@ export function buildRepoGraph(rawFiles: RawRepoFile[], meta: RepoMetadata): Rep
   for (const [filePath, file] of cleanedMap) {
     const specs = extractRawSpecifiers(file.content, filePath)
     for (const { specifier, kind } of specs) {
-      const target = resolveImportTarget(filePath, specifier, allPaths, suffixLookup, packageMappings)
+      const target = resolveImportTarget(filePath, specifier, kind, allPaths, suffixLookup, packageMappings)
       if (!target || target === filePath) continue
 
       importsByFile.get(filePath)?.add(target)

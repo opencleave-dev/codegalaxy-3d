@@ -1,0 +1,24 @@
+name: Feature Request
+description: Propose a new X-Ray mode, language parser, shader effect, or workflow improvement.
+title: '[Feature]: '
+labels: ['enhancement']
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Opportunity
+      description: What engineering workflow or architectural insight would this unlock?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the UX, visualization behavior, or parser enhancement you envision.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered
+      description: Optional notes on tradeoffs or existing workarounds.
