@@ -27,6 +27,8 @@ export interface FileNode {
   imports: string[]
   /** IDs of files that directly import this file */
   importedBy: string[]
+  /** Top exported symbol names detected in this module */
+  exports: string[]
   /** 3D position computed by force-directed layout */
   position: [number, number, number]
 }

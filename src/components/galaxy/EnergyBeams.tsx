@@ -1,5 +1,5 @@
 import { useFrame } from '@react-three/fiber'
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { createEnergyBeamMaterial } from '../../shaders/energyBeamShader'
 import type { BlastRadiusResult, DependencyEdge, FileNode, XRayMode } from '../../types/galaxy'
@@ -14,8 +14,8 @@ interface EnergyBeamsProps {
   languageFilter: string | null
 }
 
-const SEGMENTS_PER_EDGE = 18
-const VERTS_PER_SEG = 4 // 2 crossed orthogonal ribbon strips for 360-deg visibility
+const SEGMENTS_PER_EDGE = 16
+const VERTS_PER_SEG = 4
 const TRIS_PER_SEG = 4
 const BEAM_HALF_WIDTH = 0.115
 
@@ -28,7 +28,9 @@ export function EnergyBeams({
   blastRadius,
   languageFilter,
 }: EnergyBeamsProps) {
+  const meshRef = useRef<THREE.Mesh>(null)
   const material = useMemo(() => createEnergyBeamMaterial(), [])
+  const materialRef = useRef(material)
 
   const validEdges = useMemo(
     () => edges.filter((e) => Boolean(nodeMap[e.source]) && Boolean(nodeMap[e.target])),
@@ -68,7 +70,6 @@ export function EnergyBeams({
       const importer = nodeMap[edge.source]
       const provider = nodeMap[edge.target]
 
-      // Data flows FROM imported provider (p0, progress=0) -> importer consumer (p1, progress=1)
       p0.set(provider.position[0], provider.position[1], provider.position[2])
       p1.set(importer.position[0], importer.position[1], importer.position[2])
 
@@ -88,7 +89,7 @@ export function EnergyBeams({
       ctrl.y += arcHeight * 0.55
 
       baseColor.set(provider.color)
-      const seed = ((eIdx * 0.6180339887) % 1)
+      const seed = (eIdx * 0.6180339887) % 1
 
       const vBase = eIdx * vertsPerEdge
       const iBase = eIdx * indicesPerEdge
@@ -98,14 +99,12 @@ export function EnergyBeams({
         const t = s / SEGMENTS_PER_EDGE
         const inv = 1 - t
 
-        // Quadratic Bezier point
         pt.set(
           inv * inv * p0.x + 2 * inv * t * ctrl.x + t * t * p1.x,
           inv * inv * p0.y + 2 * inv * t * ctrl.y + t * t * p1.y,
           inv * inv * p0.z + 2 * inv * t * ctrl.z + t * t * p1.z,
         )
 
-        // Derivative for tangent
         tangent.set(
           2 * inv * (ctrl.x - p0.x) + 2 * t * (p1.x - ctrl.x),
           2 * inv * (ctrl.y - p0.y) + 2 * t * (p1.y - ctrl.y),
@@ -145,7 +144,7 @@ export function EnergyBeams({
           colors[vi * 3 + 1] = baseColor.g
           colors[vi * 3 + 2] = baseColor.b
           seeds[vi] = seed
-          intensities[vi] = 0.65
+          intensities[vi] = 0.85
         }
 
         if (s < SEGMENTS_PER_EDGE) {
@@ -159,7 +158,6 @@ export function EnergyBeams({
           const nb0 = sv + VERTS_PER_SEG + 2
           const nb1 = sv + VERTS_PER_SEG + 3
 
-          // Ribbon strip 1
           indices[si] = a0
           indices[si + 1] = na0
           indices[si + 2] = a1
@@ -167,7 +165,6 @@ export function EnergyBeams({
           indices[si + 4] = na0
           indices[si + 5] = na1
 
-          // Ribbon strip 2
           indices[si + 6] = b0
           indices[si + 7] = nb0
           indices[si + 8] = b1
@@ -190,11 +187,13 @@ export function EnergyBeams({
     return { geometry: geo, edgeOffsets: offsets }
   }, [validEdges, nodeMap])
 
-  // Update beam colors and intensities dynamically based on X-Ray mode, selection & filters
   useEffect(() => {
-    const colorAttr = geometry.getAttribute('aColor') as THREE.BufferAttribute | undefined
-    const intAttr = geometry.getAttribute('aIntensity') as THREE.BufferAttribute | undefined
-    if (!colorAttr || !intAttr || validEdges.length === 0) return
+    const activeGeo = meshRef.current?.geometry
+    if (!activeGeo || validEdges.length === 0) return
+
+    const colorAttr = activeGeo.getAttribute('aColor') as THREE.BufferAttribute | undefined
+    const intAttr = activeGeo.getAttribute('aIntensity') as THREE.BufferAttribute | undefined
+    if (!colorAttr || !intAttr) return
 
     const colors = colorAttr.array as Float32Array
     const intensities = intAttr.array as Float32Array
@@ -255,7 +254,6 @@ export function EnergyBeams({
     colorAttr.needsUpdate = true
     intAttr.needsUpdate = true
   }, [
-    geometry,
     validEdges,
     edgeOffsets,
     nodeMap,
@@ -274,10 +272,10 @@ export function EnergyBeams({
   }, [geometry, material])
 
   useFrame((state) => {
-    material.uniforms.uTime.value = state.clock.elapsedTime
+    materialRef.current.uniforms.uTime.value = state.clock.elapsedTime
   })
 
   if (validEdges.length === 0) return null
 
-  return <mesh geometry={geometry} material={material} frustumCulled={false} renderOrder={2} />
+  return <mesh ref={meshRef} geometry={geometry} material={material} frustumCulled={false} renderOrder={2} />
 }

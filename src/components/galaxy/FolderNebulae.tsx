@@ -1,5 +1,5 @@
 import { useFrame } from '@react-three/fiber'
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { createNebulaShellMaterial } from '../../shaders/fresnelRimShader'
 import type { FolderNebula, XRayMode } from '../../types/galaxy'
@@ -27,23 +27,20 @@ function createFolderLabelTexture(label: string, colorHex: string, fileCount: nu
   const x = (canvas.width - pillW) / 2
   const y = (canvas.height - pillH) / 2
 
-  // Glass pill background
-  ctx.fillStyle = 'rgba(6, 11, 25, 0.72)'
+  ctx.fillStyle = 'rgba(6, 11, 25, 0.78)'
   ctx.beginPath()
   ctx.roundRect(x, y, pillW, pillH, 26)
   ctx.fill()
 
-  ctx.strokeStyle = `${colorHex}66`
+  ctx.strokeStyle = `${colorHex}70`
   ctx.lineWidth = 2
   ctx.stroke()
 
-  // Folder color dot
   ctx.fillStyle = colorHex
   ctx.beginPath()
   ctx.arc(x + 22, canvas.height / 2, 6, 0, Math.PI * 2)
   ctx.fill()
 
-  // Crisp label
   ctx.fillStyle = '#e2e8f0'
   ctx.textBaseline = 'middle'
   ctx.textAlign = 'left'
@@ -62,11 +59,14 @@ interface SingleNebulaProps {
 }
 
 function SingleNebula({ folder, showLabel, dimmed }: SingleNebulaProps) {
+  const shellMeshRef = useRef<THREE.Mesh>(null)
+  const ringObjRef = useRef<THREE.LineLoop>(null)
+
   const material = useMemo(() => createNebulaShellMaterial(folder.color), [folder.color])
 
   const ringGeometry = useMemo(() => {
     const pts: THREE.Vector3[] = []
-    const segs = 64
+    const segs = 56
     for (let i = 0; i <= segs; i++) {
       const a = (i / segs) * Math.PI * 2
       pts.push(new THREE.Vector3(Math.cos(a), 0, Math.sin(a)))
@@ -101,10 +101,16 @@ function SingleNebula({ folder, showLabel, dimmed }: SingleNebulaProps) {
   }, [material, ringGeometry, ringMaterial, labelTexture])
 
   useFrame((state) => {
-    material.uniforms.uTime.value = state.clock.elapsedTime
-    const targetOpacity = dimmed ? 0.035 : 0.13
-    material.uniforms.uOpacity.value += (targetOpacity - material.uniforms.uOpacity.value) * 0.1
-    ringMaterial.opacity += ((dimmed ? 0.04 : 0.18) - ringMaterial.opacity) * 0.1
+    const shellMat = shellMeshRef.current?.material as THREE.ShaderMaterial | undefined
+    if (shellMat?.uniforms) {
+      shellMat.uniforms.uTime.value = state.clock.elapsedTime
+      const targetOpacity = dimmed ? 0.035 : 0.12
+      shellMat.uniforms.uOpacity.value += (targetOpacity - shellMat.uniforms.uOpacity.value) * 0.1
+    }
+    const lineMat = ringObjRef.current?.material as THREE.LineBasicMaterial | undefined
+    if (lineMat) {
+      lineMat.opacity += ((dimmed ? 0.04 : 0.18) - lineMat.opacity) * 0.1
+    }
   })
 
   const tiltX = ((folder.depth % 3) - 1) * 0.22
@@ -112,11 +118,12 @@ function SingleNebula({ folder, showLabel, dimmed }: SingleNebulaProps) {
 
   return (
     <group position={folder.center}>
-      <mesh material={material} scale={folder.radius} renderOrder={1}>
-        <sphereGeometry args={[1, 24, 24]} />
+      <mesh ref={shellMeshRef} material={material} scale={folder.radius} renderOrder={1}>
+        <sphereGeometry args={[1, 18, 14]} />
       </mesh>
       {folder.fileCount >= 2 && (
         <lineLoop
+          ref={ringObjRef}
           geometry={ringGeometry}
           material={ringMaterial}
           scale={folder.radius * 0.92}
@@ -133,12 +140,11 @@ function SingleNebula({ folder, showLabel, dimmed }: SingleNebulaProps) {
 }
 
 export function FolderNebulae({ folders, xRayMode, hasSelection }: FolderNebulaeProps) {
-  // Show crisp labels only on top significant folders to prevent visual clutter
   const topLabelIds = useMemo(() => {
     const sorted = [...folders]
       .filter((f) => f.fileCount >= 2 || folders.length <= 10)
       .sort((a, b) => b.fileCount - a.fileCount || b.totalLoc - a.totalLoc)
-      .slice(0, 14)
+      .slice(0, 12)
     return new Set(sorted.map((f) => f.id))
   }, [folders])
 

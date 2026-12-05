@@ -25,6 +25,7 @@ interface GalaxyCanvasProps {
   blastRadius: BlastRadiusResult | null
   languageFilter: string | null
   autoOrbit: boolean
+  showLabels: boolean
   teleportTarget: TeleportTarget | null
   onHoverNode: (id: string | null) => void
   onSelectNode: (id: string | null) => void
@@ -64,10 +65,9 @@ function CameraRig({ autoOrbit, teleportTarget, onFpsSample }: CameraRigProps) {
   }, [teleportTarget])
 
   useFrame((_, delta) => {
-    // Lightweight FPS sampling without triggering React renders on every frame
     fpsAccum.current.frames += 1
     fpsAccum.current.elapsed += delta
-    if (fpsAccum.current.elapsed >= 0.65) {
+    if (fpsAccum.current.elapsed >= 0.6) {
       const fps = Math.round(fpsAccum.current.frames / fpsAccum.current.elapsed)
       onFpsSample(Math.min(144, fps))
       fpsAccum.current.frames = 0
@@ -80,7 +80,7 @@ function CameraRig({ autoOrbit, teleportTarget, onFpsSample }: CameraRigProps) {
     const fly = activeFlyRef.current
     controls.autoRotate = autoOrbit && !isUserDraggingRef.current && !fly.active
     if (fly.active) {
-      const t = 1 - Math.exp(-5.4 * Math.min(delta, 0.05))
+      const t = 1 - Math.exp(-5.6 * Math.min(delta, 0.05))
       camera.position.lerp(fly.camPos, t)
       controls.target.lerp(fly.lookAt, t)
       controls.update()
@@ -126,6 +126,7 @@ export function GalaxyCanvas({
   blastRadius,
   languageFilter,
   autoOrbit,
+  showLabels,
   teleportTarget,
   onHoverNode,
   onSelectNode,
@@ -147,7 +148,6 @@ export function GalaxyCanvas({
       >
         <color attach="background" args={['#02040a']} />
 
-        {/* Studio PBR Three-Point Cosmic Lighting */}
         <ambientLight intensity={0.48} />
         <directionalLight position={[38, 48, 32]} intensity={1.75} color="#e0f2fe" />
         <directionalLight position={[-36, -24, -28]} intensity={0.95} color="#a855f7" />
@@ -178,6 +178,7 @@ export function GalaxyCanvas({
           hoveredNodeId={hoveredNodeId}
           blastRadius={blastRadius}
           languageFilter={languageFilter}
+          showLabels={showLabels}
           onHoverNode={onHoverNode}
           onSelectNode={(id) => onSelectNode(id)}
         />
@@ -188,13 +189,13 @@ export function GalaxyCanvas({
           onFpsSample={onFpsSample}
         />
 
-        {/* HDR Selective Bloom + ACES Filmic Tone Mapping + Cinematic Vignette */}
         <EffectComposer multisampling={0} enableNormalPass={false}>
           <Bloom
             luminanceThreshold={0.92}
             luminanceSmoothing={0.28}
-            intensity={1.15}
-            radius={0.74}
+            intensity={1.12}
+            radius={0.72}
+            levels={4}
             resolutionScale={0.5}
             mipmapBlur
           />

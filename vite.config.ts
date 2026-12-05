@@ -5,4 +5,31 @@ import { defineConfig } from 'vite'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  build: {
+    chunkSizeWarningLimit: 900,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'three-core',
+              test: /node_modules[\\/]three[\\/]/,
+            },
+            {
+              name: 'r3f-post',
+              test: /node_modules[\\/](@react-three|postprocessing|three-stdlib|troika)/,
+            },
+            {
+              name: 'highlight-vendor',
+              test: /node_modules[\\/]highlight\.js/,
+            },
+            {
+              name: 'ui-vendor',
+              test: /node_modules[\\/](react|react-dom|framer-motion|lucide-react)/,
+            },
+          ],
+        },
+      },
+    },
+  },
 })

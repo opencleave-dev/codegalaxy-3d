@@ -1,9 +1,9 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import hljs from 'highlight.js'
-import { Check, Copy, Crosshair, GitFork, Radar, X } from 'lucide-react'
+import { Box, Check, Copy, Crosshair, GitFork, Radar, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { BlastRadiusResult, FileNode, XRayMode } from '../../types/galaxy'
 import { formatBytes, formatNumber, getComplexityLabel } from '../../utils/format'
+import { highlightCode } from '../../utils/highlighter'
 
 interface CodePreviewDrawerProps {
   node: FileNode | null
@@ -33,21 +33,18 @@ export function CodePreviewDrawer({
         ? `${node.content.slice(0, MAX_RENDERED_CHARS)}\n\n// ... preview truncated at 48KB for instant rendering ...`
         : node.content
 
-    let html = ''
-    try {
-      if (node.hlLang && hljs.getLanguage(node.hlLang)) {
-        html = hljs.highlight(truncated, { language: node.hlLang, ignoreIllegals: true }).value
-      } else {
-        html = hljs.highlightAuto(truncated).value
-      }
-    } catch {
-      html = truncated
-        .replaceAll('&', '&amp;')
-        .replaceAll('<', '&lt;')
-        .replaceAll('>', '&gt;')
-    }
+    const html = highlightCode(truncated, node.hlLang)
     return html.split(/\r?\n/)
   }, [node])
+
+  const cascadeDependents = useMemo(() => {
+    if (!blastRadius) return []
+    const entries: Array<{ id: string; depth: number }> = []
+    for (const [id, depth] of blastRadius.downstream) {
+      if (depth >= 2) entries.push({ id, depth })
+    }
+    return entries.sort((a, b) => a.depth - b.depth).slice(0, 14)
+  }, [blastRadius])
 
   const handleCopy = async () => {
     if (!node) return
@@ -69,7 +66,7 @@ export function CodePreviewDrawer({
           animate={{ x: 0, opacity: 1 }}
           exit={{ x: 480, opacity: 0 }}
           transition={{ type: 'spring', stiffness: 290, damping: 28 }}
-          className="fixed bottom-4 right-4 top-20 z-30 flex w-[calc(100vw-2rem)] max-w-[490px] flex-col overflow-hidden rounded-2xl border border-white/15 bg-slate-950/88 shadow-[0_24px_80px_rgba(0,0,0,0.75)] backdrop-blur-2xl"
+          className="fixed bottom-4 right-4 top-20 z-30 flex w-[calc(100vw-2rem)] max-w-[490px] flex-col overflow-hidden rounded-2xl border border-white/15 bg-slate-950/90 shadow-[0_24px_80px_rgba(0,0,0,0.75)] backdrop-blur-2xl"
         >
           {/* Header */}
           <div className="flex items-start justify-between gap-3 border-b border-white/10 px-4 py-3.5">
@@ -149,14 +146,33 @@ export function CodePreviewDrawer({
             </div>
           </div>
 
-          {/* Dependency Graph Navigation Chips */}
-          {(node.imports.length > 0 || node.importedBy.length > 0) && (
-            <div className="max-h-36 space-y-2 overflow-y-auto border-b border-white/10 px-4 py-2.5 text-[11px]">
+          {/* Public Exported Symbols & Dependency Chips */}
+          {(node.exports.length > 0 || node.imports.length > 0 || node.importedBy.length > 0) && (
+            <div className="max-h-44 space-y-2 overflow-y-auto border-b border-white/10 px-4 py-2.5 text-[11px]">
+              {node.exports.length > 0 && (
+                <div>
+                  <div className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-indigo-300/90">
+                    <Box className="h-3 w-3" />
+                    Exported API ({node.exports.length})
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {node.exports.map((sym) => (
+                      <span
+                        key={sym}
+                        className="rounded-md border border-indigo-400/25 bg-indigo-500/10 px-1.5 py-0.5 font-mono text-[10px] text-indigo-200"
+                      >
+                        {sym}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {node.importedBy.length > 0 && (
                 <div>
                   <div className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-rose-300/90">
                     <GitFork className="h-3 w-3" />
-                    Imported By — Breaks on Change ({node.importedBy.length})
+                    Direct Dependents — Breaks on Change ({node.importedBy.length})
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {node.importedBy.map((depId) => (
@@ -167,6 +183,27 @@ export function CodePreviewDrawer({
                         className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 font-mono text-[11px] text-rose-200 transition hover:border-rose-400/60 hover:bg-rose-500/20"
                       >
                         {depId.split('/').pop()}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {cascadeDependents.length > 0 && (
+                <div>
+                  <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-amber-300/90">
+                    Transitive Cascade ({cascadeDependents.length})
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {cascadeDependents.map(({ id, depth }) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => onTeleportToNode(id)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] text-amber-200 transition hover:border-amber-400/60 hover:bg-amber-500/20"
+                      >
+                        <span className="text-amber-400">L{depth}</span>
+                        <span>{id.split('/').pop()}</span>
                       </button>
                     ))}
                   </div>

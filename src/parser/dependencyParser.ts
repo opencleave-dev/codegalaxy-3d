@@ -75,11 +75,41 @@ interface ExtractedSpec {
   kind: DependencyKind
 }
 
+interface PackageSelfMapping {
+  packageName: string
+  srcPrefix: string
+  entryPoint: string | null
+}
+
+function extractPackageMappings(cleanedMap: Map<string, RawRepoFile>, allPaths: Set<string>): PackageSelfMapping[] {
+  const mappings: PackageSelfMapping[] = []
+  for (const [path, file] of cleanedMap) {
+    if (path !== 'package.json' && !path.endsWith('/package.json')) continue
+    try {
+      const parsed = JSON.parse(file.content) as { name?: string }
+      if (!parsed.name || typeof parsed.name !== 'string') continue
+      const pkgDir = getFolder(path)
+      const prefix = pkgDir === '(root)' ? 'src' : `${pkgDir}/src`
+      const entryPoint =
+        tryResolveExact(prefix, allPaths) ??
+        tryResolveExact(`${prefix}/index`, allPaths) ??
+        tryResolveExact(pkgDir === '(root)' ? 'index' : `${pkgDir}/index`, allPaths)
+      mappings.push({
+        packageName: parsed.name,
+        srcPrefix: prefix,
+        entryPoint,
+      })
+    } catch {
+      // Ignore malformed package.json
+    }
+  }
+  return mappings
+}
+
 function extractRawSpecifiers(content: string, filePath: string): ExtractedSpec[] {
   const specs: ExtractedSpec[] = []
   const ext = filePath.split('.').pop()?.toLowerCase() ?? ''
 
-  // JS / TS / Vue / Svelte ESM imports & re-exports
   const esmRegex =
     /(?:import|export)\s+(?:type\s+)?(?:[^'"`;]*?\s+from\s+)?['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)/g
   let m: RegExpExecArray | null
@@ -90,7 +120,6 @@ function extractRawSpecifiers(content: string, filePath: string): ExtractedSpec[
     }
   }
 
-  // CommonJS require('...')
   const reqRegex = /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g
   while ((m = reqRegex.exec(content)) !== null) {
     if (m[1]) {
@@ -98,7 +127,6 @@ function extractRawSpecifiers(content: string, filePath: string): ExtractedSpec[
     }
   }
 
-  // Python imports: `from .foo.bar import baz` or `import foo.bar`
   if (ext === 'py' || ext === 'pyi') {
     const pyFromRegex = /^\s*from\s+([.\w]+)\s+import\s+/gm
     while ((m = pyFromRegex.exec(content)) !== null) {
@@ -110,7 +138,6 @@ function extractRawSpecifiers(content: string, filePath: string): ExtractedSpec[
     }
   }
 
-  // Rust: `mod foo;` or `use crate::foo::bar;`
   if (ext === 'rs') {
     const rustModRegex = /^\s*(?:pub\s+)?mod\s+(\w+)\s*;/gm
     while ((m = rustModRegex.exec(content)) !== null) {
@@ -122,7 +149,6 @@ function extractRawSpecifiers(content: string, filePath: string): ExtractedSpec[
     }
   }
 
-  // C / C++ / GLSL `#include "..."`
   if (['c', 'h', 'cpp', 'hpp', 'glsl', 'vert', 'frag'].includes(ext)) {
     const incRegex = /^\s*#include\s+["<]([^">]+)[">]/gm
     while ((m = incRegex.exec(content)) !== null) {
@@ -130,7 +156,6 @@ function extractRawSpecifiers(content: string, filePath: string): ExtractedSpec[
     }
   }
 
-  // CSS / SCSS `@import` / `@use`
   if (ext === 'css' || ext === 'scss' || ext === 'sass') {
     const cssRegex = /@(?:import|use|forward)\s+['"]([^'"]+)['"]/g
     while ((m = cssRegex.exec(content)) !== null) {
@@ -141,13 +166,39 @@ function extractRawSpecifiers(content: string, filePath: string): ExtractedSpec[
   return specs
 }
 
+function extractExportSymbols(content: string, filePath: string): string[] {
+  const ext = filePath.split('.').pop()?.toLowerCase() ?? ''
+  const found = new Set<string>()
+  let m: RegExpExecArray | null
+
+  if (['ts', 'tsx', 'js', 'jsx', 'mts', 'mjs'].includes(ext)) {
+    const tsExport =
+      /^\s*export\s+(?:default\s+)?(?:async\s+)?(?:function|class|const|let|interface|type)\s+([A-Za-z_]\w*)/gm
+    while ((m = tsExport.exec(content)) !== null && found.size < 8) {
+      if (m[1]) found.add(m[1])
+    }
+  } else if (ext === 'py') {
+    const pyDef = /^(?:async\s+def|def|class)\s+([A-Za-z_]\w*)/gm
+    while ((m = pyDef.exec(content)) !== null && found.size < 8) {
+      if (m[1] && !m[1].startsWith('_')) found.add(m[1])
+    }
+  } else if (ext === 'rs') {
+    const rsPub = /^\s*pub\s+(?:async\s+)?(?:fn|struct|enum|trait|mod)\s+([A-Za-z_]\w*)/gm
+    while ((m = rsPub.exec(content)) !== null && found.size < 8) {
+      if (m[1]) found.add(m[1])
+    }
+  }
+
+  return Array.from(found)
+}
+
 function resolveImportTarget(
   fromPath: string,
   rawSpec: string,
   allPaths: Set<string>,
   suffixLookup: Map<string, string>,
+  packageMappings: PackageSelfMapping[],
 ): string | null {
-  // Handle Python dotted module specifiers
   if (rawSpec.startsWith('py:')) {
     const mod = rawSpec.slice(3)
     const dir = getFolder(fromPath)
@@ -169,23 +220,37 @@ function resolveImportTarget(
     return suffixLookup.get(`${slashPath}.py`) ?? suffixLookup.get(`${slashPath}/__init__.py`) ?? null
   }
 
-  // Handle Rust crate:: path
   if (rawSpec.startsWith('rs:')) {
     const parts = rawSpec.slice(3).split('::')
     for (let len = parts.length; len >= 1; len--) {
       const sub = parts.slice(0, len).join('/')
-      const hit = suffixLookup.get(`src/${sub}.rs`) ?? suffixLookup.get(`src/${sub}/mod.rs`) ?? suffixLookup.get(`${sub}.rs`)
+      const hit =
+        suffixLookup.get(`src/${sub}.rs`) ??
+        suffixLookup.get(`src/${sub}/mod.rs`) ??
+        suffixLookup.get(`${sub}.rs`)
       if (hit) return hit
     }
     return null
   }
 
-  // Ignore bare npm/stdlib packages (except @/ or ~/ or src/ aliases)
   let cleanSpec = rawSpec.split('?')[0].split('#')[0]
   if (cleanSpec.startsWith('@/') || cleanSpec.startsWith('~/')) {
     cleanSpec = `src/${cleanSpec.slice(2)}`
   } else if (!cleanSpec.startsWith('.') && !cleanSpec.startsWith('/')) {
-    // Check if it resolves as a repo-root path like `src/...` or `shaders/...`
+    // Check self-package / workspace imports (e.g. `zustand`, `zustand/middleware`)
+    for (const pkg of packageMappings) {
+      if (cleanSpec === pkg.packageName && pkg.entryPoint) {
+        return pkg.entryPoint
+      }
+      if (cleanSpec.startsWith(`${pkg.packageName}/`)) {
+        const sub = cleanSpec.slice(pkg.packageName.length + 1)
+        const hit =
+          tryResolveExact(`${pkg.srcPrefix}/${sub}`, allPaths) ??
+          tryResolveExact(sub, allPaths)
+        if (hit) return hit
+      }
+    }
+
     const directRoot = tryResolveExact(cleanSpec, allPaths)
     if (directRoot) return directRoot
     return null
@@ -204,7 +269,6 @@ function tryResolveExact(base: string, allPaths: Set<string>): string | null {
     const cand = `${base}${ext}`
     if (allPaths.has(cand)) return cand
   }
-  // TypeScript ESM imports often write `.js` when the source file is `.ts` / `.tsx`
   if (base.endsWith('.js') || base.endsWith('.jsx')) {
     const stem = base.replace(/\.jsx?$/, '')
     for (const ext of ['.ts', '.tsx', '.js', '.jsx']) {
@@ -219,7 +283,6 @@ function tryResolveExact(base: string, allPaths: Set<string>): string | null {
 
 function computeComplexityRaw(content: string, linesOfCode: number, inDegree: number, outDegree: number): number {
   if (!content) return Math.max(1, linesOfCode * 0.4)
-  // Lightweight cyclomatic-style structural estimate
   const branchMatches = content.match(/\b(if|else\s+if|for|while|switch|case|catch|\?\?|&&|\|\|)\b/g)
   const fnMatches = content.match(/\b(function|=>|def\s+\w+|fn\s+\w+|class\s+\w+)\b/g)
   const branches = branchMatches ? branchMatches.length : 0
@@ -248,6 +311,8 @@ export function buildRepoGraph(rawFiles: RawRepoFile[], meta: RepoMetadata): Rep
     }
   }
 
+  const packageMappings = extractPackageMappings(cleanedMap, allPaths)
+
   const importsByFile = new Map<string, Set<string>>()
   const importedByFile = new Map<string, Set<string>>()
   const edges: DependencyEdge[] = []
@@ -261,7 +326,7 @@ export function buildRepoGraph(rawFiles: RawRepoFile[], meta: RepoMetadata): Rep
   for (const [filePath, file] of cleanedMap) {
     const specs = extractRawSpecifiers(file.content, filePath)
     for (const { specifier, kind } of specs) {
-      const target = resolveImportTarget(filePath, specifier, allPaths, suffixLookup)
+      const target = resolveImportTarget(filePath, specifier, allPaths, suffixLookup, packageMappings)
       if (!target || target === filePath) continue
 
       importsByFile.get(filePath)?.add(target)
@@ -294,10 +359,10 @@ export function buildRepoGraph(rawFiles: RawRepoFile[], meta: RepoMetadata): Rep
       : Math.max(1, Math.round(file.sizeBytes / 32))
     const imports = Array.from(importsByFile.get(filePath) ?? [])
     const importedBy = Array.from(importedByFile.get(filePath) ?? [])
+    const exports = extractExportSymbols(file.content, filePath)
     const rawComplexity = computeComplexityRaw(file.content, linesOfCode, importedBy.length, imports.length)
     if (rawComplexity > maxRawComplexity) maxRawComplexity = rawComplexity
 
-    // Logarithmic node radius: crisp range [0.42 .. 1.85]
     const radius = Math.min(1.85, Math.max(0.42, 0.36 + Math.log10(Math.max(10, linesOfCode)) * 0.42))
 
     totalLoc += linesOfCode
@@ -332,6 +397,7 @@ export function buildRepoGraph(rawFiles: RawRepoFile[], meta: RepoMetadata): Rep
       content: file.content,
       imports,
       importedBy,
+      exports,
       position: [0, 0, 0],
     })
   }
@@ -346,7 +412,6 @@ export function buildRepoGraph(rawFiles: RawRepoFile[], meta: RepoMetadata): Rep
     nodeMap[node.id] = node
   }
 
-  // Group into folder nebulae
   const folderBuckets = new Map<string, FileNode[]>()
   for (const node of nodes) {
     const bucket = folderBuckets.get(node.folder) ?? []
@@ -370,7 +435,6 @@ export function buildRepoGraph(rawFiles: RawRepoFile[], meta: RepoMetadata): Rep
     })
   }
 
-  // Run 3D force-directed physics layout (updates node.position & folder center/radius)
   runForceLayout(nodes, edges, folders)
 
   const languageBreakdown: LanguageStat[] = Array.from(langStatsMap.values())
@@ -397,11 +461,6 @@ export function buildRepoGraph(rawFiles: RawRepoFile[], meta: RepoMetadata): Rep
   }
 }
 
-/**
- * Computes transitive Dependency Blast Radius for a given node:
- * - downstream: every file that directly or transitively imports `rootId` (breaks if `rootId` changes)
- * - upstream: every file that `rootId` directly or transitively imports
- */
 export function computeBlastRadius(graph: RepoGraph, rootId: string): BlastRadiusResult {
   const downstream = new Map<string, number>()
   const upstream = new Map<string, number>()
@@ -420,7 +479,6 @@ export function computeBlastRadius(graph: RepoGraph, rootId: string): BlastRadiu
     }
   }
 
-  // BFS downstream along `importedBy`
   const downQueue: Array<{ id: string; depth: number }> = [{ id: rootId, depth: 0 }]
   const downVisited = new Set<string>([rootId])
   while (downQueue.length > 0) {
@@ -437,7 +495,6 @@ export function computeBlastRadius(graph: RepoGraph, rootId: string): BlastRadiu
     }
   }
 
-  // BFS upstream along `imports`
   const upQueue: Array<{ id: string; depth: number }> = [{ id: rootId, depth: 0 }]
   const upVisited = new Set<string>([rootId])
   while (upQueue.length > 0) {

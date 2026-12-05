@@ -3,12 +3,14 @@ import {
   ChevronDown,
   FolderOpen,
   GitBranch,
+  HelpCircle,
   KeyRound,
   Orbit,
   RotateCcw,
   Search,
   Sparkles,
   Star,
+  Tag,
   Volume2,
   VolumeX,
 } from 'lucide-react'
@@ -21,6 +23,7 @@ interface TopCommandBarProps {
   graph: RepoGraph
   fps: number
   autoOrbit: boolean
+  showLabels: boolean
   muted: boolean
   loading: boolean
   githubToken: string
@@ -31,6 +34,7 @@ interface TopCommandBarProps {
   onPickLocalFolder: () => void
   onOpenSearch: () => void
   onToggleAutoOrbit: () => void
+  onToggleLabels: () => void
   onResetCamera: () => void
   onToggleMute: () => void
 }
@@ -39,6 +43,7 @@ export function TopCommandBar({
   graph,
   fps,
   autoOrbit,
+  showLabels,
   muted,
   loading,
   githubToken,
@@ -49,19 +54,26 @@ export function TopCommandBar({
   onPickLocalFolder,
   onOpenSearch,
   onToggleAutoOrbit,
+  onToggleLabels,
   onResetCamera,
   onToggleMute,
 }: TopCommandBarProps) {
   const [urlInput, setUrlInput] = useState('')
   const [presetsOpen, setPresetsOpen] = useState(false)
   const [tokenOpen, setTokenOpen] = useState(false)
+  const [helpOpen, setHelpOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
+  const rightRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+      const target = e.target as Node
+      if (menuRef.current && !menuRef.current.contains(target)) {
         setPresetsOpen(false)
         setTokenOpen(false)
+      }
+      if (rightRef.current && !rightRef.current.contains(target)) {
+        setHelpOpen(false)
       }
     }
     window.addEventListener('mousedown', handleOutside)
@@ -106,7 +118,7 @@ export function TopCommandBar({
             </span>
           </div>
           <div className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-400">
-            <span className="max-w-[140px] truncate font-mono text-slate-200 xl:max-w-[175px]">
+            <span className="max-w-[135px] truncate font-mono text-slate-200 xl:max-w-[170px]">
               {graph.meta.owner ? `${graph.meta.owner}/${graph.meta.name}` : graph.meta.name}
             </span>
             {graph.meta.stars !== undefined && (
@@ -133,7 +145,7 @@ export function TopCommandBar({
               onChange={(e) => setUrlInput(e.target.value)}
               placeholder="Paste GitHub URL or owner/repo..."
               aria-label="GitHub repository URL"
-              className="h-8 w-40 rounded-xl border border-white/10 bg-slate-900/80 pl-8 pr-2 text-xs text-slate-100 placeholder-slate-500 outline-none transition focus:border-cyan-400/60 focus:ring-1 focus:ring-cyan-400/40 sm:w-52 xl:w-60"
+              className="h-8 w-40 rounded-xl border border-white/10 bg-slate-900/80 pl-8 pr-2 text-xs text-slate-100 placeholder-slate-500 outline-none transition focus:border-cyan-400/60 focus:ring-1 focus:ring-cyan-400/40 sm:w-52 xl:w-56"
             />
           </div>
           <button
@@ -147,7 +159,6 @@ export function TopCommandBar({
 
         <div className="h-5 w-px bg-white/10" />
 
-        {/* Presets dropdown */}
         <button
           type="button"
           onClick={() => {
@@ -160,7 +171,6 @@ export function TopCommandBar({
           <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
         </button>
 
-        {/* Local Folder Picker (File System Access API) */}
         <button
           type="button"
           onClick={onPickLocalFolder}
@@ -172,7 +182,6 @@ export function TopCommandBar({
           <span className="hidden md:inline">Open Folder</span>
         </button>
 
-        {/* Optional GitHub PAT token popover */}
         <button
           type="button"
           onClick={() => {
@@ -189,7 +198,6 @@ export function TopCommandBar({
           <KeyRound className="h-3.5 w-3.5" />
         </button>
 
-        {/* Presets Popover */}
         <AnimatePresence>
           {presetsOpen && (
             <motion.div
@@ -280,8 +288,11 @@ export function TopCommandBar({
         </AnimatePresence>
       </div>
 
-      {/* Right: Metrics + Search & Camera + Audio Controls */}
-      <div className="pointer-events-auto flex shrink-0 items-center gap-1.5 rounded-2xl border border-white/10 bg-slate-950/78 px-2.5 py-1.5 shadow-[0_8px_32px_rgba(0,0,0,0.55)] backdrop-blur-xl">
+      {/* Right: Metrics + Search & Camera + Labels + Help + Audio Controls */}
+      <div
+        ref={rightRef}
+        className="pointer-events-auto relative flex shrink-0 items-center gap-1.5 rounded-2xl border border-white/10 bg-slate-950/78 px-2.5 py-1.5 shadow-[0_8px_32px_rgba(0,0,0,0.55)] backdrop-blur-xl"
+      >
         <div className="hidden items-center gap-2 pr-1 text-[11px] text-slate-300 lg:flex">
           <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/10 px-2 py-1 font-mono text-emerald-300 ring-1 ring-emerald-500/25">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
@@ -290,13 +301,9 @@ export function TopCommandBar({
           <span>
             <strong className="font-semibold text-white">{formatNumber(graph.nodes.length)}</strong> files
           </span>
-          <span className="hidden text-slate-600 2xl:inline">·</span>
-          <span className="hidden 2xl:inline">
+          <span className="hidden text-slate-600 xl:inline">·</span>
+          <span className="hidden xl:inline">
             <strong className="font-semibold text-white">{formatNumber(graph.edges.length)}</strong> beams
-          </span>
-          <span className="hidden text-slate-600 2xl:inline">·</span>
-          <span className="hidden 2xl:inline">
-            <strong className="font-semibold text-white">{formatNumber(graph.totalLoc)}</strong> LOC
           </span>
         </div>
 
@@ -308,23 +315,36 @@ export function TopCommandBar({
         >
           <Search className="h-3.5 w-3.5 text-cyan-300" />
           <span className="hidden sm:inline">Search</span>
-          <kbd className="hidden rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-400 lg:inline">
+          <kbd className="hidden rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-400 xl:inline">
             ⌘K
           </kbd>
         </button>
 
         <button
           type="button"
+          onClick={onToggleLabels}
+          title="Toggle Selective File Labels (L)"
+          className={`inline-flex h-8 w-8 items-center justify-center rounded-xl border transition ${
+            showLabels
+              ? 'border-indigo-400/50 bg-indigo-500/20 text-indigo-200'
+              : 'border-white/10 bg-slate-900/80 text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <Tag className="h-3.5 w-3.5" />
+        </button>
+
+        <button
+          type="button"
           onClick={onToggleAutoOrbit}
-          title={autoOrbit ? 'Pause Auto-Orbit' : 'Enable Cinematic Auto-Orbit'}
-          className={`inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition ${
+          title="Toggle Auto-Orbit (Space)"
+          className={`inline-flex h-8 items-center gap-1.5 rounded-xl border px-2 text-xs font-medium transition ${
             autoOrbit
               ? 'border-cyan-400/50 bg-cyan-500/20 text-cyan-200'
               : 'border-white/10 bg-slate-900/80 text-slate-400 hover:text-slate-200'
           }`}
         >
           <Orbit className="h-3.5 w-3.5" />
-          <span className="hidden md:inline">Orbit</span>
+          <span className="hidden xl:inline">Orbit</span>
         </button>
 
         <button
@@ -348,6 +368,62 @@ export function TopCommandBar({
         >
           {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
         </button>
+
+        <button
+          type="button"
+          onClick={() => setHelpOpen((v) => !v)}
+          title="Controls & Keyboard Shortcuts"
+          className={`inline-flex h-8 w-8 items-center justify-center rounded-xl border transition ${
+            helpOpen
+              ? 'border-cyan-400/50 bg-cyan-500/20 text-cyan-200'
+              : 'border-white/10 bg-slate-900/80 text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <HelpCircle className="h-3.5 w-3.5" />
+        </button>
+
+        <AnimatePresence>
+          {helpOpen && (
+            <motion.div
+              initial={{ opacity: 0, y: 8, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 6, scale: 0.97 }}
+              transition={{ duration: 0.15 }}
+              className="absolute right-0 top-12 z-40 w-72 rounded-2xl border border-white/15 bg-slate-950/95 p-3.5 text-xs shadow-2xl backdrop-blur-2xl"
+            >
+              <div className="font-semibold text-white">Navigation & Shortcuts</div>
+              <div className="mt-2 space-y-1.5 text-[11px] text-slate-300">
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Orbit / Pan / Zoom</span>
+                  <span className="font-mono text-slate-200">Drag / Right / Wheel</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Search & Teleport</span>
+                  <kbd className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px]">⌘K / /</kbd>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">X-Ray Modes</span>
+                  <kbd className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px]">1 · 2 · 3</kbd>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Toggle Hub Labels</span>
+                  <kbd className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px]">L</kbd>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Pause / Resume Orbit</span>
+                  <kbd className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px]">Space</kbd>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Clear Selection</span>
+                  <kbd className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px]">Esc</kbd>
+                </div>
+              </div>
+              <div className="mt-2.5 border-t border-white/10 pt-2 text-[10px] text-slate-400">
+                Tip: Drag & drop any local folder directly onto the canvas to inspect it privately in-browser.
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </motion.header>
   )

@@ -1,9 +1,9 @@
 import { useFrame } from '@react-three/fiber'
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { createCosmicDomeMaterial, createStarfieldMaterial } from '../../shaders/cosmicBackdropShader'
 
-const STAR_COUNT = 3400
+const STAR_COUNT = 1800
 
 const STAR_PALETTE = [
   new THREE.Color('#e0f2fe'),
@@ -20,6 +20,9 @@ function deterministicRand(seed: number): number {
 }
 
 export function CosmicBackdrop() {
+  const domeMeshRef = useRef<THREE.Mesh>(null)
+  const starsRef = useRef<THREE.Points>(null)
+
   const domeMaterial = useMemo(() => createCosmicDomeMaterial(), [])
   const starMaterial = useMemo(() => createStarfieldMaterial(), [])
 
@@ -37,14 +40,14 @@ export function CosmicBackdrop() {
 
       const theta = u * Math.PI * 2
       const phi = Math.acos(2 * v - 1)
-      const radius = 110 + w * 185
+      const radius = 115 + w * 175
 
       positions[i * 3] = radius * Math.sin(phi) * Math.cos(theta)
       positions[i * 3 + 1] = radius * Math.cos(phi) * 0.85
       positions[i * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta)
 
       const sizeBias = deterministicRand(i * 7 + 11)
-      sizes[i] = sizeBias > 0.94 ? 3.8 + sizeBias * 2.4 : 1.1 + sizeBias * 2.1
+      sizes[i] = sizeBias > 0.94 ? 3.4 + sizeBias * 2.1 : 1.05 + sizeBias * 1.8
       phases[i] = deterministicRand(i * 13 + 5)
 
       const c = STAR_PALETTE[i % STAR_PALETTE.length]
@@ -70,16 +73,18 @@ export function CosmicBackdrop() {
 
   useFrame((state) => {
     const t = state.clock.elapsedTime
-    domeMaterial.uniforms.uTime.value = t
-    starMaterial.uniforms.uTime.value = t
+    const domeMat = domeMeshRef.current?.material as THREE.ShaderMaterial | undefined
+    const ptsMat = starsRef.current?.material as THREE.ShaderMaterial | undefined
+    if (domeMat?.uniforms?.uTime) domeMat.uniforms.uTime.value = t
+    if (ptsMat?.uniforms?.uTime) ptsMat.uniforms.uTime.value = t
   })
 
   return (
     <group>
-      <mesh material={domeMaterial} frustumCulled={false} renderOrder={-10}>
-        <sphereGeometry args={[320, 48, 32]} />
+      <mesh ref={domeMeshRef} material={domeMaterial} frustumCulled={false} renderOrder={-10}>
+        <sphereGeometry args={[320, 32, 24]} />
       </mesh>
-      <points geometry={starGeometry} material={starMaterial} frustumCulled={false} renderOrder={-5} />
+      <points ref={starsRef} geometry={starGeometry} material={starMaterial} frustumCulled={false} renderOrder={-5} />
     </group>
   )
 }

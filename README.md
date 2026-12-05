@@ -41,9 +41,9 @@ Open `http://localhost:5173` in your browser. Zero backend required — everythi
 - **Animated Plasma Energy Beams**: Cross-file `import`, `require`, `#include`, and Python/Rust module dependencies render as batched curved Bezier ribbons driven by a custom GLSL shader showing directional data flow.
 
 ### 3. Developer X-Ray Modes
-- **Dependency Blast Radius**: Click any file star to highlight every downstream module that transitively breaks if its contract changes (crimson/amber shockwave beams) alongside its upstream dependencies (cyan).
+- **Dependency Blast Radius**: Click any file star to highlight every downstream module that transitively breaks if its contract changes (crimson/amber shockwave beams) alongside its upstream dependencies (cyan), with multi-hop `L1 / L2+` cascade impact chips.
 - **Complexity Heatmap**: Recolors the entire cosmos along a thermal spectrum based on LOC, control-flow branching, and coupling — pulsing HDR crimson-magenta on critical architectural hotspots.
-- **Live Code Preview Drawer**: Inspect syntax-highlighted source code with line numbers, LOC/byte metrics, complexity classification, and clickable `Imports` / `Imported By` navigation chips.
+- **Live Code Preview Drawer**: Inspect syntax-highlighted source code with line numbers, LOC/byte metrics, complexity classification, exported API symbols, and clickable `Imports` / `Direct Dependents` / `Transitive Cascade` navigation chips.
 - **Search & Teleport (`⌘K` / `/`)**: Fuzzy-search across files, folders, and languages and trigger a smooth critically-damped camera fly-to straight to the target node.
 
 ### 4. Beast-Level Graphics & Spatial Audio
@@ -85,6 +85,9 @@ src/
 | `Scroll` | Smoothly zoom in and out |
 | `Click Node` | Select star, trigger Fresnel halo & open Live Code Preview |
 | `⌘K` / `Ctrl+K` or `/` | Open **Search & Teleport** palette |
+| `1` · `2` · `3` | Switch between **Cosmos**, **Blast Radius**, and **Complexity Heatmap** |
+| `L` | Toggle selective file star labels |
+| `Space` | Pause or resume cinematic Auto-Orbit |
 | `Esc` | Close modal or clear active selection |
 
 ---

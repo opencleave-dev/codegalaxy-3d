@@ -21,6 +21,7 @@ export default function App() {
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null)
   const [languageFilter, setLanguageFilter] = useState<string | null>(null)
   const [autoOrbit, setAutoOrbit] = useState(true)
+  const [showLabels, setShowLabels] = useState(true)
   const [muted, setMuted] = useState(false)
   const [fps, setFps] = useState(60)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -157,7 +158,7 @@ export default function App() {
     })
   }, [])
 
-  // Keyboard shortcuts: Cmd/Ctrl+K or '/' for Search & Teleport, Escape to close
+  // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName
@@ -172,11 +173,20 @@ export default function App() {
       } else if (e.key === 'Escape') {
         if (searchOpen) setSearchOpen(false)
         else if (selectedNodeId) setSelectedNodeId(null)
+      } else if (!isTyping && !searchOpen) {
+        if (e.key === '1') handleModeChange('cosmos')
+        else if (e.key === '2') handleModeChange('blast')
+        else if (e.key === '3') handleModeChange('complexity')
+        else if (e.key.toLowerCase() === 'l') setShowLabels((v) => !v)
+        else if (e.code === 'Space') {
+          e.preventDefault()
+          setAutoOrbit((v) => !v)
+        }
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [searchOpen, selectedNodeId])
+  }, [searchOpen, selectedNodeId, handleModeChange])
 
   // Global window drag-and-drop for local project folders
   useEffect(() => {
@@ -231,7 +241,6 @@ export default function App() {
   return (
     <ErrorBoundary>
       <div className="relative h-screen w-screen overflow-hidden bg-[#02040a] select-none">
-        {/* Hidden directory input fallback for browsers without showDirectoryPicker */}
         <input
           ref={dirInputRef}
           type="file"
@@ -254,7 +263,6 @@ export default function App() {
           }}
         />
 
-        {/* 3D Interactive Force-Directed Cosmos */}
         <GalaxyCanvas
           graph={graph}
           xRayMode={xRayMode}
@@ -263,17 +271,18 @@ export default function App() {
           blastRadius={blastRadius}
           languageFilter={languageFilter}
           autoOrbit={autoOrbit}
+          showLabels={showLabels}
           teleportTarget={teleportTarget}
           onHoverNode={setHoveredNodeId}
           onSelectNode={(id) => setSelectedNodeId(id)}
           onFpsSample={setFps}
         />
 
-        {/* Top Command Bar */}
         <TopCommandBar
           graph={graph}
           fps={fps}
           autoOrbit={autoOrbit}
+          showLabels={showLabels}
           muted={muted}
           loading={Boolean(progress)}
           githubToken={githubToken}
@@ -290,11 +299,11 @@ export default function App() {
           onPickLocalFolder={handlePickLocalFolder}
           onOpenSearch={() => setSearchOpen(true)}
           onToggleAutoOrbit={() => setAutoOrbit((v) => !v)}
+          onToggleLabels={() => setShowLabels((v) => !v)}
           onResetCamera={resetCamera}
           onToggleMute={handleToggleMute}
         />
 
-        {/* Bottom-Left Language Spectrum Legend */}
         <LanguageLegend
           languages={graph.languageBreakdown}
           activeFilter={languageFilter}
@@ -302,7 +311,6 @@ export default function App() {
           onToggleFilter={(lang) => setLanguageFilter((curr) => (curr === lang ? null : lang))}
         />
 
-        {/* Bottom-Center X-Ray Mode Dock */}
         <XRayDock
           xRayMode={xRayMode}
           selectedNode={selectedNode}
@@ -313,7 +321,6 @@ export default function App() {
           onTeleportToNode={teleportToNode}
         />
 
-        {/* Right-Side Live Code Preview Drawer */}
         <CodePreviewDrawer
           node={selectedNode}
           blastRadius={blastRadius}
@@ -326,7 +333,6 @@ export default function App() {
           }}
         />
 
-        {/* Cmd+K Search & Teleport Modal */}
         <SearchTeleportModal
           open={searchOpen}
           nodes={graph.nodes}
@@ -334,7 +340,6 @@ export default function App() {
           onTeleport={teleportToNode}
         />
 
-        {/* Drag-and-Drop Overlay + Progress / Error Toasts */}
         <DropZoneOverlay
           isDragging={isDragging}
           progress={progress}
