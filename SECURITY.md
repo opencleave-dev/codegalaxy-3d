@@ -4,8 +4,8 @@
 
 | Version | Supported |
 | :--- | :--- |
-| `2.0.x` | Yes |
-| `1.x` | Security fixes only |
+| `3.0.x` | Yes |
+| `2.x` | Security fixes only |
 
 ---
 

@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   Camera,
+  Check,
   ChevronDown,
   Download,
   FileText,
@@ -8,9 +9,11 @@ import {
   GitBranch,
   HelpCircle,
   KeyRound,
+  Link2,
   Orbit,
   RotateCcw,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Star,
   Tag,
@@ -19,7 +22,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { GITHUB_PRESETS } from '../../data/sampleCodebases'
-import type { RepoGraph } from '../../types/galaxy'
+import type { RepoGraph, VisualTuning } from '../../types/galaxy'
 import { formatNumber } from '../../utils/format'
 
 interface TopCommandBarProps {
@@ -30,7 +33,10 @@ interface TopCommandBarProps {
   muted: boolean
   loading: boolean
   githubToken: string
+  tuning: VisualTuning
   onTokenChange: (token: string) => void
+  onTuningChange: (patch: Partial<VisualTuning>) => void
+  onResetTuning: () => void
   onLoadGitHub: (url: string) => void
   onLoadSample: () => void
   onLoadSelf: () => void
@@ -42,6 +48,7 @@ interface TopCommandBarProps {
   onToggleMute: () => void
   onExportPng: () => void
   onExportReport: () => void
+  onCopyShareLink: () => void
 }
 
 export function TopCommandBar({
@@ -52,7 +59,10 @@ export function TopCommandBar({
   muted,
   loading,
   githubToken,
+  tuning,
   onTokenChange,
+  onTuningChange,
+  onResetTuning,
   onLoadGitHub,
   onLoadSample,
   onLoadSelf,
@@ -64,12 +74,15 @@ export function TopCommandBar({
   onToggleMute,
   onExportPng,
   onExportReport,
+  onCopyShareLink,
 }: TopCommandBarProps) {
   const [urlInput, setUrlInput] = useState('')
   const [presetsOpen, setPresetsOpen] = useState(false)
   const [tokenOpen, setTokenOpen] = useState(false)
+  const [labOpen, setLabOpen] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
+  const [linkCopied, setLinkCopied] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
   const rightRef = useRef<HTMLDivElement>(null)
 
@@ -81,6 +94,7 @@ export function TopCommandBar({
         setTokenOpen(false)
       }
       if (rightRef.current && !rightRef.current.contains(target)) {
+        setLabOpen(false)
         setExportOpen(false)
         setHelpOpen(false)
       }
@@ -127,7 +141,7 @@ export function TopCommandBar({
             </span>
           </div>
           <div className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-400">
-            <span className="max-w-[130px] truncate font-mono text-slate-200 xl:max-w-[165px]">
+            <span className="max-w-[125px] truncate font-mono text-slate-200 xl:max-w-[160px]">
               {graph.meta.owner ? `${graph.meta.owner}/${graph.meta.name}` : graph.meta.name}
             </span>
             {graph.meta.stars !== undefined && (
@@ -154,7 +168,7 @@ export function TopCommandBar({
               onChange={(e) => setUrlInput(e.target.value)}
               placeholder="Paste GitHub URL or owner/repo..."
               aria-label="GitHub repository URL"
-              className="h-8 w-36 rounded-xl border border-white/10 bg-slate-900/80 pl-8 pr-2 text-xs text-slate-100 placeholder-slate-500 outline-none transition focus:border-cyan-400/60 focus:ring-1 focus:ring-cyan-400/40 sm:w-48 xl:w-52"
+              className="h-8 w-36 rounded-xl border border-white/10 bg-slate-900/80 pl-8 pr-2 text-xs text-slate-100 placeholder-slate-500 outline-none transition focus:border-cyan-400/60 focus:ring-1 focus:ring-cyan-400/40 sm:w-44 xl:w-48"
             />
           </div>
           <button
@@ -297,10 +311,10 @@ export function TopCommandBar({
         </AnimatePresence>
       </div>
 
-      {/* Right: Metrics + Search & Camera + Labels + Export + Help + Audio */}
+      {/* Right: Metrics + Search + Labels + Orbit + Reset + Galaxy Lab + Export + Audio + Help */}
       <div
         ref={rightRef}
-        className="pointer-events-auto relative flex shrink-0 items-center gap-1.5 rounded-2xl border border-white/10 bg-slate-950/78 px-2.5 py-1.5 shadow-[0_8px_32px_rgba(0,0,0,0.55)] backdrop-blur-xl"
+        className="pointer-events-auto relative flex shrink-0 items-center gap-1 rounded-2xl border border-white/10 bg-slate-950/78 px-2 py-1.5 shadow-[0_8px_32px_rgba(0,0,0,0.55)] backdrop-blur-xl"
       >
         <div className="hidden items-center gap-2 pr-1 text-[11px] text-slate-300 lg:flex">
           <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/10 px-2 py-1 font-mono text-emerald-300 ring-1 ring-emerald-500/25">
@@ -324,14 +338,12 @@ export function TopCommandBar({
         >
           <Search className="h-3.5 w-3.5 text-cyan-300" />
           <span className="hidden sm:inline">Search</span>
-          <kbd className="hidden rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-400 2xl:inline">
-            ⌘K
-          </kbd>
         </button>
 
         <button
           type="button"
           onClick={onToggleLabels}
+          aria-pressed={showLabels}
           title="Toggle Selective File Labels (L)"
           className={`inline-flex h-8 w-8 items-center justify-center rounded-xl border transition ${
             showLabels
@@ -345,15 +357,15 @@ export function TopCommandBar({
         <button
           type="button"
           onClick={onToggleAutoOrbit}
+          aria-pressed={autoOrbit}
           title="Toggle Auto-Orbit (Space)"
-          className={`inline-flex h-8 w-8 items-center justify-center rounded-xl border transition xl:w-auto xl:gap-1.5 xl:px-2 xl:text-xs xl:font-medium ${
+          className={`inline-flex h-8 w-8 items-center justify-center rounded-xl border transition ${
             autoOrbit
               ? 'border-cyan-400/50 bg-cyan-500/20 text-cyan-200'
               : 'border-white/10 bg-slate-900/80 text-slate-400 hover:text-slate-200'
           }`}
         >
           <Orbit className="h-3.5 w-3.5" />
-          <span className="hidden 2xl:inline">Orbit</span>
         </button>
 
         <button
@@ -368,10 +380,30 @@ export function TopCommandBar({
         <button
           type="button"
           onClick={() => {
-            setExportOpen((v) => !v)
+            setLabOpen((v) => !v)
+            setExportOpen(false)
             setHelpOpen(false)
           }}
-          title="Export Snapshot (.png) or Architecture Audit (.md)"
+          aria-expanded={labOpen}
+          title="Galaxy Lab: Physics & Bloom Tuning"
+          className={`inline-flex h-8 w-8 items-center justify-center rounded-xl border transition ${
+            labOpen
+              ? 'border-fuchsia-400/50 bg-fuchsia-500/20 text-fuchsia-200'
+              : 'border-white/10 bg-slate-900/80 text-slate-300 hover:border-white/25 hover:text-white'
+          }`}
+        >
+          <SlidersHorizontal className="h-3.5 w-3.5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setExportOpen((v) => !v)
+            setLabOpen(false)
+            setHelpOpen(false)
+          }}
+          aria-expanded={exportOpen}
+          title="Export Snapshot, Audit Report, or Share Link"
           className={`inline-flex h-8 w-8 items-center justify-center rounded-xl border transition ${
             exportOpen
               ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
@@ -384,6 +416,7 @@ export function TopCommandBar({
         <button
           type="button"
           onClick={onToggleMute}
+          aria-pressed={muted}
           title={muted ? 'Unmute Spatial Audio' : 'Mute Spatial Audio'}
           className={`inline-flex h-8 w-8 items-center justify-center rounded-xl border transition ${
             muted
@@ -398,8 +431,10 @@ export function TopCommandBar({
           type="button"
           onClick={() => {
             setHelpOpen((v) => !v)
+            setLabOpen(false)
             setExportOpen(false)
           }}
+          aria-expanded={helpOpen}
           title="Controls & Keyboard Shortcuts"
           className={`inline-flex h-8 w-8 items-center justify-center rounded-xl border transition ${
             helpOpen
@@ -411,6 +446,92 @@ export function TopCommandBar({
         </button>
 
         <AnimatePresence>
+          {labOpen && (
+            <motion.div
+              initial={{ opacity: 0, y: 8, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 6, scale: 0.97 }}
+              transition={{ duration: 0.15 }}
+              className="absolute right-0 top-12 z-40 w-72 rounded-2xl border border-white/15 bg-slate-950/95 p-3.5 text-xs shadow-2xl backdrop-blur-2xl"
+            >
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-white">Galaxy Physics & Visuals</span>
+                <button
+                  type="button"
+                  onClick={onResetTuning}
+                  className="text-[10px] font-medium text-cyan-300 hover:text-cyan-200"
+                >
+                  Reset
+                </button>
+              </div>
+              <div className="mt-3 space-y-2.5 text-[11px]">
+                <label className="block">
+                  <div className="flex justify-between text-slate-300">
+                    <span>Cluster Spread</span>
+                    <span className="font-mono text-cyan-300">{tuning.clusterSpread.toFixed(2)}×</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.6}
+                    max={1.6}
+                    step={0.05}
+                    value={tuning.clusterSpread}
+                    onChange={(e) => onTuningChange({ clusterSpread: Number(e.target.value) })}
+                    className="mt-1 h-1.5 w-full cursor-pointer accent-cyan-400"
+                  />
+                </label>
+
+                <label className="block">
+                  <div className="flex justify-between text-slate-300">
+                    <span>HDR Bloom Intensity</span>
+                    <span className="font-mono text-fuchsia-300">{tuning.bloomIntensity.toFixed(2)}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.2}
+                    max={2.0}
+                    step={0.05}
+                    value={tuning.bloomIntensity}
+                    onChange={(e) => onTuningChange({ bloomIntensity: Number(e.target.value) })}
+                    className="mt-1 h-1.5 w-full cursor-pointer accent-fuchsia-400"
+                  />
+                </label>
+
+                <label className="block">
+                  <div className="flex justify-between text-slate-300">
+                    <span>Star Node Scale</span>
+                    <span className="font-mono text-indigo-300">{tuning.nodeScale.toFixed(2)}×</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.6}
+                    max={1.6}
+                    step={0.05}
+                    value={tuning.nodeScale}
+                    onChange={(e) => onTuningChange({ nodeScale: Number(e.target.value) })}
+                    className="mt-1 h-1.5 w-full cursor-pointer accent-indigo-400"
+                  />
+                </label>
+
+                <label className="block">
+                  <div className="flex justify-between text-slate-300">
+                    <span>Orbit Speed</span>
+                    <span className="font-mono text-emerald-300">{tuning.orbitSpeed.toFixed(2)}×</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.2}
+                    max={2.0}
+                    step={0.1}
+                    value={tuning.orbitSpeed}
+                    onChange={(e) => onTuningChange({ orbitSpeed: Number(e.target.value) })}
+                    className="mt-1 h-1.5 w-full cursor-pointer accent-emerald-400"
+                  />
+                </label>
+              </div>
+            </motion.div>
+          )}
+
           {exportOpen && (
             <motion.div
               initial={{ opacity: 0, y: 8, scale: 0.97 }}
@@ -419,6 +540,25 @@ export function TopCommandBar({
               transition={{ duration: 0.15 }}
               className="absolute right-0 top-12 z-40 w-64 rounded-2xl border border-white/15 bg-slate-950/95 p-2 text-xs shadow-2xl backdrop-blur-2xl"
             >
+              <button
+                type="button"
+                onClick={() => {
+                  onCopyShareLink()
+                  setLinkCopied(true)
+                  setTimeout(() => setLinkCopied(false), 1600)
+                }}
+                className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-slate-200 transition hover:bg-white/5"
+              >
+                {linkCopied ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-400" />
+                ) : (
+                  <Link2 className="h-3.5 w-3.5 text-indigo-300" />
+                )}
+                <div>
+                  <div className="font-medium">{linkCopied ? 'Share Link Copied!' : 'Copy Share Link'}</div>
+                  <div className="text-[10px] text-slate-400">Deep-link active X-Ray & file focus</div>
+                </div>
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -475,6 +615,10 @@ export function TopCommandBar({
                 <div className="flex justify-between">
                   <span className="text-slate-400">Cosmos / Strata Layout</span>
                   <kbd className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px]">V</kbd>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Commit Time-Travel</span>
+                  <kbd className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px]">T</kbd>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-400">Toggle Hub Labels</span>

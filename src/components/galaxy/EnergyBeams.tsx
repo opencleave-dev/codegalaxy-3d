@@ -5,10 +5,12 @@ import { createEnergyBeamMaterial } from '../../shaders/energyBeamShader'
 import type {
   ArchitectureDiagnostics,
   BlastRadiusResult,
+  CommitEpoch,
   DependencyEdge,
   DependencyPathResult,
   FileNode,
   LayoutMode,
+  RefactorSimulation,
   XRayMode,
 } from '../../types/galaxy'
 
@@ -22,6 +24,8 @@ interface EnergyBeamsProps {
   blastRadius: BlastRadiusResult | null
   pathTrace: DependencyPathResult | null
   diagnostics: ArchitectureDiagnostics
+  simulation: RefactorSimulation | null
+  activeCommit: CommitEpoch | null
   languageFilter: string | null
   folderFilter: string | null
 }
@@ -134,6 +138,8 @@ export function EnergyBeams({
   blastRadius,
   pathTrace,
   diagnostics,
+  simulation,
+  activeCommit,
   languageFilter,
   folderFilter,
 }: EnergyBeamsProps) {
@@ -253,9 +259,12 @@ export function EnergyBeams({
     const cHeat = new THREE.Color('#f97316')
     const cCycle = new THREE.Color('#e879f9')
     const cPath = new THREE.Color('#fbbf24')
+    const cBirth = new THREE.Color('#34d399')
+    const cGhost = new THREE.Color('#2dd4bf')
     const cTmp = new THREE.Color()
 
     const focusId = selectedNodeId || hoveredNodeId
+    const activeDiag = simulation?.active ? simulation.projectedDiagnostics : diagnostics
 
     for (let eIdx = 0; eIdx < validEdges.length; eIdx++) {
       const edge = validEdges[eIdx]
@@ -266,7 +275,26 @@ export function EnergyBeams({
       let intensity = 0.92
       cTmp.set(provider.color)
 
-      if (pathTrace?.found) {
+      if (
+        activeCommit &&
+        (!activeCommit.visibleNodeIds.has(edge.source) || !activeCommit.visibleNodeIds.has(edge.target))
+      ) {
+        intensity = 0
+      } else if (
+        simulation?.active &&
+        (simulation.brokenEdgeIds.has(edge.id) ||
+          simulation.removedNodeIds.has(edge.source) ||
+          simulation.removedNodeIds.has(edge.target))
+      ) {
+        cTmp.copy(cGhost)
+        intensity = 0.14
+      } else if (
+        activeCommit &&
+        (activeCommit.touchedNodeIds.has(edge.source) || activeCommit.touchedNodeIds.has(edge.target))
+      ) {
+        cTmp.copy(cBirth)
+        intensity = 2.05
+      } else if (pathTrace?.found) {
         if (pathTrace.edgeIds.has(edge.id)) {
           cTmp.copy(cPath)
           intensity = 2.65
@@ -274,7 +302,7 @@ export function EnergyBeams({
           intensity = 0.04
         }
       } else if (xRayMode === 'health') {
-        if (diagnostics.cycleEdgeIds.has(edge.id)) {
+        if (activeDiag.cycleEdgeIds.has(edge.id)) {
           cTmp.copy(cCycle)
           intensity = 2.4
         } else {
@@ -336,9 +364,22 @@ export function EnergyBeams({
     blastRadius,
     pathTrace,
     diagnostics,
+    simulation,
+    activeCommit,
     languageFilter,
     folderFilter,
   ])
+
+  useEffect(() => {
+    const posAttr = meshRef.current?.geometry.getAttribute('position') as THREE.BufferAttribute | undefined
+    if (!posAttr) return
+    const src = layoutMode === 'strata' ? strataPositions : cosmosPositions
+    const arr = posAttr.array as Float32Array
+    if (Math.abs(morphRef.current - (layoutMode === 'strata' ? 1 : 0)) <= 0.001 && arr.length === src.length) {
+      arr.set(src)
+      posAttr.needsUpdate = true
+    }
+  }, [cosmosPositions, strataPositions, layoutMode])
 
   useEffect(() => {
     return () => {

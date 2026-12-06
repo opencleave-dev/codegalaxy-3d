@@ -70,6 +70,13 @@ flowchart LR
   - **`findShortestDependencyPath`**: Performs shortest-path BFS between any two selected modules for 3D Path Tracing.
   - **`generateArchitectureMarkdownReport`**: Exports a structured Markdown architectural audit.
 
+- **`src/parser/refactorSimulator.ts`**:
+  - **`runRefactorSimulation`**: Evaluates non-destructive virtual removals of dependency edges or modules, returning projected Health Score deltas, resolved cycle counts, and the highest-ROI `suggestedFix`.
+- **`src/parser/commitHistoryLoader.ts`**:
+  - **`fetchGitHubCommitEpochs` & `buildLocalCommitEpochs`**: Maps chronological GitHub commit diffs (or deterministic topological growth epochs) onto `CommitEpoch` snapshots for interactive timeline replay.
+- **`src/utils/urlState.ts`**:
+  - Encodes and restores `#repo=&mode=&layout=&focus=` URL hash deep-links.
+
 ---
 
 ## 3. Deterministic 3D Force-Directed Layout & Strata Morphing

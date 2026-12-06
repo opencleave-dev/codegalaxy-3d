@@ -1,4 +1,4 @@
-import type { DependencyEdge, FileNode, FolderNebula } from '../types/galaxy'
+import type { DependencyEdge, FileNode, FolderNebula, RepoGraph } from '../types/galaxy'
 
 function hashFloat(str: string, salt: number): number {
   let h = 2166136261 ^ salt
@@ -7,6 +7,11 @@ function hashFloat(str: string, salt: number): number {
     h = Math.imul(h, 16777619)
   }
   return ((h >>> 0) % 10000) / 10000
+}
+
+export interface ForceLayoutOptions {
+  /** Multiplier for galactic cluster spread (default 1.0) */
+  clusterSpread?: number
 }
 
 /**
@@ -19,16 +24,18 @@ export function runForceLayout(
   nodes: FileNode[],
   edges: DependencyEdge[],
   folders: FolderNebula[],
+  options?: ForceLayoutOptions,
 ): void {
   const n = nodes.length
   if (n === 0) return
 
+  const spreadMul = Math.max(0.55, Math.min(1.85, options?.clusterSpread ?? 1.0))
   const folderIndex = new Map<string, number>()
   const folderAnchors: Array<[number, number, number]> = []
 
   const sortedFolders = [...folders].sort((a, b) => a.id.localeCompare(b.id))
   const fCount = Math.max(1, sortedFolders.length)
-  const galaxyScale = Math.max(18, Math.pow(n, 0.45) * 6.8)
+  const galaxyScale = Math.max(18, Math.pow(n, 0.45) * 6.8) * spreadMul
 
   const goldenAngle = Math.PI * (3 - Math.sqrt(5))
   sortedFolders.forEach((folder, idx) => {
@@ -78,9 +85,9 @@ export function runForceLayout(
   }
 
   const iterations = n > 280 ? 110 : 155
-  const repulsionStrength = n > 250 ? 22 : 30
+  const repulsionStrength = (n > 250 ? 22 : 30) * spreadMul
   const springStrength = 0.085
-  const idealEdgeDist = 5.5
+  const idealEdgeDist = 5.5 * spreadMul
   const folderGravity = 0.14
   const centerGravity = 0.012
   const damping = 0.82
@@ -253,6 +260,30 @@ export function runForceLayout(
     }
 
     folder.center = [mx, my, mz]
-    folder.radius = Math.min(18, maxDist)
+    folder.radius = Math.min(18 * spreadMul, maxDist)
+  }
+}
+
+export function recomputeGraphLayout(graph: RepoGraph, clusterSpread: number): RepoGraph {
+  const nextNodes: FileNode[] = graph.nodes.map((n) => ({
+    ...n,
+    position: [...n.position],
+    strataPosition: [...n.strataPosition],
+  }))
+  const nextFolders: FolderNebula[] = graph.folders.map((f) => ({
+    ...f,
+    center: [...f.center],
+  }))
+
+  runForceLayout(nextNodes, graph.edges, nextFolders, { clusterSpread })
+
+  const nextMap: Record<string, FileNode> = {}
+  for (const node of nextNodes) nextMap[node.id] = node
+
+  return {
+    ...graph,
+    nodes: nextNodes,
+    nodeMap: nextMap,
+    folders: nextFolders,
   }
 }

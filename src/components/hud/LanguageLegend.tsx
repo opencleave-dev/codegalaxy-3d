@@ -36,7 +36,7 @@ export function LanguageLegend({
       animate={{ x: 0, opacity: 1 }}
       transition={{ type: 'spring', stiffness: 260, damping: 24, delay: 0.08 }}
       className={`fixed bottom-4 left-4 z-20 hidden w-60 overflow-hidden rounded-2xl border border-white/10 bg-slate-950/78 shadow-[0_12px_40px_rgba(0,0,0,0.55)] backdrop-blur-xl ${
-        hasOpenDrawer ? '2xl:block' : 'md:block'
+        hasOpenDrawer ? '2xl:block' : 'xl:block'
       }`}
     >
       <button

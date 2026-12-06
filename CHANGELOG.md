@@ -2,6 +2,14 @@
 
 All notable changes to **CodeGalaxy 3D** are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [3.0.0] - 2026-12-06
+
+### Added
+- **Commit Evolution Time-Travel (`T`)**: Interactive timeline scrubber (`TimeTravelScrubber.tsx`) with Play/Pause/Step playback. Fetches real GitHub commit logs & per-commit touched file diffs via `fetchGitHubCommitEpochs`, falling back to topological architectural epochs for local/demo workspaces—highlighting newly born/touched stars and beams in radiant emerald.
+- **What-If Refactor & Decoupling Simulator**: Virtual edge-breaking (`Scissors`) and module extraction (`Extract`) inside `CodePreviewDrawer` and the Health Audit explorer (`refactorSimulator.ts`), showing live health score deltas, cycle resolution counts, auto-suggested highest-ROI refactors, and severed ghost beams in 3D.
+- **Galaxy Physics & Visuals Lab**: Live HUD sliders for **Cluster Spread** (recomputing 3D force layout dynamically), **HDR Bloom Intensity**, **Star Node Scale**, and **Orbit Speed**.
+- **Shareable Deep-Link URL State**: Automatically encodes active GitHub repository, X-Ray mode, layout mode (`cosmos`/`strata`), and selected file into the URL hash (`#repo=...&mode=...&layout=...&focus=...`) with 1-click **Copy Share Link**.
+
 ## [2.1.0] - 2026-12-05
 
 ### Added

@@ -7,9 +7,12 @@ import * as THREE from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import type {
   BlastRadiusResult,
+  CommitEpoch,
   DependencyPathResult,
   LayoutMode,
+  RefactorSimulation,
   RepoGraph,
+  VisualTuning,
   XRayMode,
 } from '../../types/galaxy'
 import { CosmicBackdrop } from './CosmicBackdrop'
@@ -31,6 +34,9 @@ interface GalaxyCanvasProps {
   hoveredNodeId: string | null
   blastRadius: BlastRadiusResult | null
   pathTrace: DependencyPathResult | null
+  simulation: RefactorSimulation | null
+  activeCommit: CommitEpoch | null
+  tuning: VisualTuning
   languageFilter: string | null
   folderFilter: string | null
   autoOrbit: boolean
@@ -45,6 +51,7 @@ interface GalaxyCanvasProps {
 
 interface CameraRigProps {
   autoOrbit: boolean
+  orbitSpeed: number
   teleportTarget: TeleportTarget | null
   snapshotNonce: number
   onFpsSample: (fps: number) => void
@@ -134,6 +141,7 @@ function StrataGuides({ visible, radius, nodeCount }: { visible: boolean; radius
 
 function CameraRig({
   autoOrbit,
+  orbitSpeed,
   teleportTarget,
   snapshotNonce,
   onFpsSample,
@@ -224,7 +232,7 @@ function CameraRig({
       minDistance={3.5}
       maxDistance={190}
       autoRotate={autoOrbit}
-      autoRotateSpeed={0.48}
+      autoRotateSpeed={0.48 * orbitSpeed}
       onStart={() => {
         isUserDraggingRef.current = true
         activeFlyRef.current.active = false
@@ -244,6 +252,9 @@ export function GalaxyCanvas({
   hoveredNodeId,
   blastRadius,
   pathTrace,
+  simulation,
+  activeCommit,
+  tuning,
   languageFilter,
   folderFilter,
   autoOrbit,
@@ -302,6 +313,8 @@ export function GalaxyCanvas({
           blastRadius={blastRadius}
           pathTrace={pathTrace}
           diagnostics={graph.diagnostics}
+          simulation={simulation}
+          activeCommit={activeCommit}
           languageFilter={languageFilter}
           folderFilter={folderFilter}
         />
@@ -314,6 +327,9 @@ export function GalaxyCanvas({
           hoveredNodeId={hoveredNodeId}
           blastRadius={blastRadius}
           pathTrace={pathTrace}
+          simulation={simulation}
+          activeCommit={activeCommit}
+          nodeScaleMultiplier={tuning.nodeScale}
           languageFilter={languageFilter}
           folderFilter={folderFilter}
           showLabels={showLabels}
@@ -323,6 +339,7 @@ export function GalaxyCanvas({
 
         <CameraRig
           autoOrbit={autoOrbit}
+          orbitSpeed={tuning.orbitSpeed}
           teleportTarget={teleportTarget}
           snapshotNonce={snapshotNonce}
           onFpsSample={onFpsSample}
@@ -333,7 +350,7 @@ export function GalaxyCanvas({
           <Bloom
             luminanceThreshold={0.92}
             luminanceSmoothing={0.28}
-            intensity={1.12}
+            intensity={tuning.bloomIntensity}
             radius={0.72}
             levels={4}
             resolutionScale={0.5}

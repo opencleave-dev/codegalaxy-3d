@@ -6,9 +6,11 @@ import { spatialAudio } from '../../audio/spatialAudio'
 import { createInstancedFresnelMaterial } from '../../shaders/fresnelRimShader'
 import type {
   BlastRadiusResult,
+  CommitEpoch,
   DependencyPathResult,
   FileNode,
   LayoutMode,
+  RefactorSimulation,
   XRayMode,
 } from '../../types/galaxy'
 import { complexityToHex, formatNumber } from '../../utils/format'
@@ -21,6 +23,9 @@ interface FileNodesProps {
   hoveredNodeId: string | null
   blastRadius: BlastRadiusResult | null
   pathTrace: DependencyPathResult | null
+  simulation: RefactorSimulation | null
+  activeCommit: CommitEpoch | null
+  nodeScaleMultiplier: number
   languageFilter: string | null
   folderFilter: string | null
   showLabels: boolean
@@ -128,6 +133,9 @@ export function FileNodes({
   hoveredNodeId,
   blastRadius,
   pathTrace,
+  simulation,
+  activeCommit,
+  nodeScaleMultiplier,
   languageFilter,
   folderFilter,
   showLabels,
@@ -257,40 +265,59 @@ export function FileNodes({
       buf.targetPos[i * 3 + 2] = destPos[2]
 
       let hex = node.color
-      let scale = node.radius
+      let scale = node.radius * nodeScaleMultiplier
       let rimScale = 0
       let rimHex = node.color
       let rimInt = 0
 
-      if (pathSet) {
+      if (activeCommit && !activeCommit.visibleNodeIds.has(node.id)) {
+        scale = 0.0001
+        rimScale = 0
+      } else if (simulation?.active && simulation.removedNodeIds.has(node.id)) {
+        hex = '#1e293b'
+        scale = node.radius * nodeScaleMultiplier * 0.45
+        rimScale = scale * 1.35
+        rimHex = '#2dd4bf'
+        rimInt = 0.9
+      } else if (activeCommit && activeCommit.touchedNodeIds.has(node.id)) {
+        hex = '#34d399'
+        scale = node.radius * nodeScaleMultiplier * 1.24
+        rimScale = scale * 1.4
+        rimHex = '#34d399'
+        rimInt = 2.4
+      } else if (pathSet) {
         if (pathSet.has(node.id)) {
           hex = '#fbbf24'
-          scale = node.radius * 1.28
+          scale = node.radius * nodeScaleMultiplier * 1.28
           rimScale = scale * 1.4
           rimHex = '#fbbf24'
           rimInt = 2.45
         } else {
           hex = '#1e293b'
-          scale = node.radius * 0.5
+          scale = node.radius * nodeScaleMultiplier * 0.5
         }
       } else if (xRayMode === 'health') {
-        hex = roleColorHex(node)
-        if (node.role === 'cycle' || node.role === 'god') {
-          scale = node.radius * 1.2
+        const simDiag = simulation?.active ? simulation.projectedDiagnostics : null
+        const resolvedFromCycle =
+          node.inCycle && simDiag !== null && !simDiag.cycleNodeIds.has(node.id)
+        const effectiveRole = resolvedFromCycle ? 'hub' : node.role
+        hex = resolvedFromCycle ? '#2dd4bf' : roleColorHex(node)
+        if (effectiveRole === 'cycle' || effectiveRole === 'god') {
+          scale = node.radius * nodeScaleMultiplier * 1.2
           rimScale = scale * 1.38
           rimHex = hex
           rimInt = 2.35
-        } else if (node.role === 'hub') {
-          scale = node.radius * 1.15
+        } else if (effectiveRole === 'hub') {
+          scale = node.radius * nodeScaleMultiplier * 1.15
           rimScale = scale * 1.34
           rimHex = '#2dd4bf'
           rimInt = 1.75
-        } else if (node.role === 'orphan') {
-          scale = node.radius * 0.72
+        } else if (effectiveRole === 'orphan') {
+          scale = node.radius * nodeScaleMultiplier * 0.72
         }
       } else if (xRayMode === 'complexity') {
         hex = complexityToHex(node.complexity)
-        scale = node.radius * (0.85 + node.complexity * 0.55)
+        scale = node.radius * nodeScaleMultiplier * (0.85 + node.complexity * 0.55)
         if (node.complexity >= 0.68) {
           rimScale = scale * 1.38
           rimHex = '#ff2a5f'
@@ -303,23 +330,23 @@ export function FileNodes({
       } else if (xRayMode === 'blast' && blastRadius) {
         if (isSelected) {
           hex = '#ffffff'
-          scale = node.radius * 1.35
+          scale = node.radius * nodeScaleMultiplier * 1.35
         } else if (blastRadius.downstream.has(node.id)) {
           const hop = blastRadius.downstream.get(node.id) ?? 1
           hex = hop === 1 ? '#ff3b5c' : '#fb923c'
-          scale = node.radius * (hop === 1 ? 1.18 : 1.04)
+          scale = node.radius * nodeScaleMultiplier * (hop === 1 ? 1.18 : 1.04)
           rimScale = scale * 1.36
           rimHex = hop === 1 ? '#ff3b5c' : '#fb923c'
           rimInt = hop === 1 ? 2.4 : 1.8
         } else if (blastRadius.upstream.has(node.id)) {
           hex = '#22d3ee'
-          scale = node.radius * 1.05
+          scale = node.radius * nodeScaleMultiplier * 1.05
           rimScale = scale * 1.34
           rimHex = '#22d3ee'
           rimInt = 1.8
         } else {
           hex = '#1e293b'
-          scale = node.radius * 0.52
+          scale = node.radius * nodeScaleMultiplier * 0.52
         }
       } else {
         if (selectedNodeId && node.id !== selectedNodeId) {
@@ -327,20 +354,20 @@ export function FileNodes({
           const isConnected =
             selNode && (selNode.imports.includes(node.id) || selNode.importedBy.includes(node.id))
           if (isConnected) {
-            scale = node.radius * 1.15
+            scale = node.radius * nodeScaleMultiplier * 1.15
             rimScale = scale * 1.34
             rimHex = node.color
             rimInt = 1.75
           } else {
             hex = '#334155'
-            scale = node.radius * 0.72
+            scale = node.radius * nodeScaleMultiplier * 0.72
           }
         } else if (folderFilter && node.folder !== folderFilter) {
           hex = '#1e293b'
-          scale = node.radius * 0.55
+          scale = node.radius * nodeScaleMultiplier * 0.55
         } else if (languageFilter && node.language !== languageFilter) {
           hex = '#1e293b'
-          scale = node.radius * 0.55
+          scale = node.radius * nodeScaleMultiplier * 0.55
         } else if (node.importedBy.length >= 4 || node.complexity >= 0.78) {
           rimScale = scale * 1.32
           rimHex = node.color
@@ -348,13 +375,13 @@ export function FileNodes({
         }
       }
 
-      if (isHovered && !isSelected) {
+      if (scale > 0.01 && isHovered && !isSelected) {
         scale *= 1.16
         rimScale = scale * 1.42
         rimHex = '#e0f2fe'
         rimInt = 2.2
       }
-      if (isSelected) {
+      if (scale > 0.01 && isSelected) {
         scale *= 1.18
         rimScale = scale * 1.44
         rimHex = pathSet ? '#fbbf24' : '#38bdf8'
@@ -394,6 +421,9 @@ export function FileNodes({
     hoveredNodeId,
     blastRadius,
     pathTrace,
+    simulation,
+    activeCommit,
+    nodeScaleMultiplier,
     languageFilter,
     folderFilter,
   ])
@@ -495,34 +525,35 @@ export function FileNodes({
 
   const labeledNodes = useMemo(() => {
     if (!showLabels) return []
+    const visibleFilter = (n: FileNode) =>
+      n.id !== hoveredNodeId && (!activeCommit || activeCommit.visibleNodeIds.has(n.id))
+
     if (pathTrace?.found) {
       const pSet = new Set(pathTrace.nodePath)
-      return nodes.filter((n) => pSet.has(n.id) && n.id !== hoveredNodeId)
+      return nodes.filter((n) => pSet.has(n.id) && visibleFilter(n))
     }
     if (selectedNode) {
       const neighbors = new Set<string>([selectedNode.id])
       for (const id of selectedNode.importedBy.slice(0, 4)) neighbors.add(id)
       for (const id of selectedNode.imports.slice(0, 3)) neighbors.add(id)
-      return nodes.filter((n) => neighbors.has(n.id) && n.id !== hoveredNodeId)
+      return nodes.filter((n) => neighbors.has(n.id) && visibleFilter(n))
     }
     if (xRayMode === 'health') {
       return nodes
-        .filter((n) => n.role === 'cycle' || n.role === 'god' || n.role === 'hub')
+        .filter((n) => (n.role === 'cycle' || n.role === 'god' || n.role === 'hub') && visibleFilter(n))
         .slice(0, 6)
-        .filter((n) => n.id !== hoveredNodeId)
     }
     if (xRayMode === 'complexity') {
       return [...nodes]
+        .filter(visibleFilter)
         .sort((a, b) => b.complexityScore - a.complexityScore)
         .slice(0, 6)
-        .filter((n) => n.id !== hoveredNodeId)
     }
     return [...nodes]
-      .filter((n) => n.importedBy.length >= 2 || nodes.length <= 16)
+      .filter((n) => (n.importedBy.length >= 2 || nodes.length <= 16) && visibleFilter(n))
       .sort((a, b) => b.importedBy.length - a.importedBy.length || b.linesOfCode - a.linesOfCode)
       .slice(0, 6)
-      .filter((n) => n.id !== hoveredNodeId)
-  }, [showLabels, pathTrace, selectedNode, nodes, hoveredNodeId, xRayMode])
+  }, [showLabels, activeCommit, pathTrace, selectedNode, nodes, hoveredNodeId, xRayMode])
 
   const getPanX = (node: FileNode): number => {
     const p = layoutMode === 'strata' ? node.strataPosition : node.position

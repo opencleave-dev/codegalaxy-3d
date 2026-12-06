@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { Box, Check, Copy, Crosshair, GitFork, Radar, Route, X } from 'lucide-react'
+import { Box, Check, Copy, Crosshair, FlaskConical, GitFork, Radar, Route, Scissors, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import type { ArchitecturalRole, BlastRadiusResult, FileNode, XRayMode } from '../../types/galaxy'
+import type { ArchitecturalRole, BlastRadiusResult, FileNode, RefactorSimulation, XRayMode } from '../../types/galaxy'
 import { formatBytes, formatNumber, getComplexityLabel } from '../../utils/format'
 import { highlightCode } from '../../utils/highlighter'
 
@@ -9,11 +9,14 @@ interface CodePreviewDrawerProps {
   node: FileNode | null
   allNodes: FileNode[]
   blastRadius: BlastRadiusResult | null
+  simulation: RefactorSimulation
   xRayMode: XRayMode
   onClose: () => void
   onTeleportToNode: (id: string) => void
   onInspectBlastRadius: () => void
   onTracePathTo: (targetId: string) => void
+  onToggleRemoveNodeSim: (id: string) => void
+  onToggleBreakEdgeSim: (edgeId: string) => void
 }
 
 const MAX_RENDERED_CHARS = 48_000
@@ -31,11 +34,14 @@ export function CodePreviewDrawer({
   node,
   allNodes,
   blastRadius,
+  simulation,
   xRayMode,
   onClose,
   onTeleportToNode,
   onInspectBlastRadius,
   onTracePathTo,
+  onToggleRemoveNodeSim,
+  onToggleBreakEdgeSim,
 }: CodePreviewDrawerProps) {
   const [copied, setCopied] = useState(false)
   const [tracePickerOpen, setTracePickerOpen] = useState(false)
@@ -163,6 +169,20 @@ export function CodePreviewDrawer({
             </div>
 
             <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => onToggleRemoveNodeSim(node.id)}
+                title="Simulate extracting or removing this module in V3 Refactor Sandbox"
+                className={`inline-flex items-center gap-1 rounded-xl border px-2 py-1.5 text-[11px] font-semibold transition ${
+                  simulation.removedNodeIds.has(node.id)
+                    ? 'border-teal-400/60 bg-teal-500/25 text-teal-100'
+                    : 'border-teal-500/30 bg-teal-500/10 text-teal-300 hover:bg-teal-500/20'
+                }`}
+              >
+                <FlaskConical className="h-3.5 w-3.5" />
+                <span>{simulation.removedNodeIds.has(node.id) ? 'Restore' : 'Extract'}</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => {
@@ -307,19 +327,39 @@ export function CodePreviewDrawer({
               {node.imports.length > 0 && (
                 <div>
                   <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-cyan-300/90">
-                    Imports ({node.imports.length})
+                    Imports ({node.imports.length}) — click scissor to simulate decoupling
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    {node.imports.map((impId) => (
-                      <button
-                        key={impId}
-                        type="button"
-                        onClick={() => onTeleportToNode(impId)}
-                        className="rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 font-mono text-[11px] text-cyan-200 transition hover:border-cyan-400/60 hover:bg-cyan-500/20"
-                      >
-                        {impId.split('/').pop()}
-                      </button>
-                    ))}
+                    {node.imports.map((impId) => {
+                      const edgeId = `${node.id}->${impId}`
+                      const isBroken = simulation.brokenEdgeIds.has(edgeId)
+                      return (
+                        <span
+                          key={impId}
+                          className={`inline-flex items-center overflow-hidden rounded-lg border font-mono text-[11px] transition ${
+                            isBroken
+                              ? 'border-teal-400/50 bg-teal-500/15 text-teal-200 line-through'
+                              : 'border-cyan-500/30 bg-cyan-500/10 text-cyan-200'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => onTeleportToNode(impId)}
+                            className="px-2 py-0.5 hover:bg-white/10"
+                          >
+                            {impId.split('/').pop()}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onToggleBreakEdgeSim(edgeId)}
+                            title={isBroken ? 'Restore import edge' : 'Simulate breaking this import edge'}
+                            className="border-l border-white/10 px-1.5 py-0.5 text-slate-400 hover:bg-teal-500/25 hover:text-teal-200"
+                          >
+                            <Scissors className="h-2.5 w-2.5" />
+                          </button>
+                        </span>
+                      )
+                    })}
                   </div>
                 </div>
               )}

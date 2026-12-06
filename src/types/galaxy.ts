@@ -145,6 +145,42 @@ export interface DependencyPathResult {
   found: boolean
 }
 
+export interface RefactorSuggestion {
+  edgeId: string
+  sourceName: string
+  targetName: string
+  reason: string
+  healthGain: number
+}
+
+export interface RefactorSimulation {
+  active: boolean
+  brokenEdgeIds: Set<string>
+  removedNodeIds: Set<string>
+  projectedDiagnostics: ArchitectureDiagnostics
+  healthDelta: number
+  cyclesResolved: number
+  suggestedFix: RefactorSuggestion | null
+}
+
+export interface CommitEpoch {
+  id: string
+  shortSha: string
+  message: string
+  author: string
+  date: string
+  visibleNodeIds: Set<string>
+  touchedNodeIds: Set<string>
+  isRealGitHub: boolean
+}
+
+export interface VisualTuning {
+  clusterSpread: number
+  nodeScale: number
+  bloomIntensity: number
+  orbitSpeed: number
+}
+
 export interface LoadProgress {
   phase: 'tree' | 'fetching' | 'parsing' | 'layout'
   message: string

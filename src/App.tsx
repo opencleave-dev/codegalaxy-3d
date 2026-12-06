@@ -9,20 +9,43 @@ import { SearchTeleportModal } from './components/hud/SearchTeleportModal'
 import { TopCommandBar } from './components/hud/TopCommandBar'
 import { XRayDock } from './components/hud/XRayDock'
 import { buildSampleCosmosGraph, buildSelfGalaxyGraph } from './data/sampleCodebases'
+import { recomputeGraphLayout } from './engine/forceLayout'
 import {
   findShortestDependencyPath,
   generateArchitectureMarkdownReport,
 } from './parser/architectureInsights'
+import { buildLocalCommitEpochs, fetchGitHubCommitEpochs } from './parser/commitHistoryLoader'
 import { computeBlastRadius } from './parser/dependencyParser'
 import { loadGitHubRepo } from './parser/githubLoader'
 import { loadFromDataTransfer, loadFromFileList, pickLocalDirectory } from './parser/localFolderLoader'
-import type { DependencyPathResult, LayoutMode, LoadProgress, RepoGraph, XRayMode } from './types/galaxy'
+import { runRefactorSimulation } from './parser/refactorSimulator'
+import type {
+  CommitEpoch,
+  DependencyPathResult,
+  LayoutMode,
+  LoadProgress,
+  RepoGraph,
+  VisualTuning,
+  XRayMode,
+} from './types/galaxy'
+import { parseUrlHashState, serializeUrlHashState } from './utils/urlState'
+
+const DEFAULT_TUNING: VisualTuning = {
+  clusterSpread: 1.0,
+  nodeScale: 1.0,
+  bloomIntensity: 1.12,
+  orbitSpeed: 1.0,
+}
 
 export default function App() {
+  const initialUrl = useMemo(() => parseUrlHashState(window.location.hash), [])
+
   const [graph, setGraph] = useState<RepoGraph>(() => buildSampleCosmosGraph())
-  const [xRayMode, setXRayMode] = useState<XRayMode>('cosmos')
-  const [layoutMode, setLayoutMode] = useState<LayoutMode>('cosmos')
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
+  const [xRayMode, setXRayMode] = useState<XRayMode>(() => initialUrl.mode ?? 'cosmos')
+  const [layoutMode, setLayoutMode] = useState<LayoutMode>(() => initialUrl.layout ?? 'cosmos')
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(() =>
+    initialUrl.repo ? null : initialUrl.focus ?? null,
+  )
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null)
   const [pathTargetId, setPathTargetId] = useState<string | null>(null)
   const [languageFilter, setLanguageFilter] = useState<string | null>(null)
@@ -33,15 +56,32 @@ export default function App() {
   const [fps, setFps] = useState(60)
   const [searchOpen, setSearchOpen] = useState(false)
   const [isDragging, setIsDragging] = useState(false)
-  const [progress, setProgress] = useState<LoadProgress | null>(null)
+  const [progress, setProgress] = useState<LoadProgress | null>(() =>
+    initialUrl.repo
+      ? { phase: 'tree', message: `Connecting to ${initialUrl.repo}...`, current: 0, total: 1 }
+      : null,
+  )
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [githubToken, setGithubToken] = useState('')
   const [teleportTarget, setTeleportTarget] = useState<TeleportTarget | null>(null)
   const [snapshotNonce, setSnapshotNonce] = useState(0)
+  const [tuning, setTuning] = useState<VisualTuning>(DEFAULT_TUNING)
+
+  // V3 Refactor Simulator State
+  const [brokenEdgeIds, setBrokenEdgeIds] = useState<Set<string>>(() => new Set())
+  const [removedNodeIds, setRemovedNodeIds] = useState<Set<string>>(() => new Set())
+
+  // V3 Commit Time-Travel State
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [epochs, setEpochs] = useState<CommitEpoch[]>(() => buildLocalCommitEpochs(buildSampleCosmosGraph()))
+  const [epochIndex, setEpochIndex] = useState(0)
+  const [isPlayingHistory, setIsPlayingHistory] = useState(false)
+  const [loadingHistory, setLoadingHistory] = useState(false)
 
   const abortRef = useRef<AbortController | null>(null)
   const dirInputRef = useRef<HTMLInputElement>(null)
   const dragCounterRef = useRef(0)
+  const bootRepoDoneRef = useRef(false)
 
   const selectedNode = useMemo(
     () => (selectedNodeId ? graph.nodeMap[selectedNodeId] ?? null : null),
@@ -58,6 +98,16 @@ export default function App() {
     return findShortestDependencyPath(graph, selectedNodeId, pathTargetId)
   }, [graph, selectedNodeId, pathTargetId])
 
+  const simulation = useMemo(
+    () => runRefactorSimulation(graph, brokenEdgeIds, removedNodeIds),
+    [graph, brokenEdgeIds, removedNodeIds],
+  )
+
+  const activeCommit = useMemo(
+    () => (historyOpen ? epochs[epochIndex] ?? null : null),
+    [historyOpen, epochs, epochIndex],
+  )
+
   const topHubNode = useMemo(() => {
     if (graph.nodes.length === 0) return null
     return [...graph.nodes].sort((a, b) => b.importedBy.length - a.importedBy.length)[0] ?? null
@@ -72,13 +122,20 @@ export default function App() {
     })
   }, [graph.nodes.length])
 
-  const applyNewGraph = useCallback((nextGraph: RepoGraph) => {
+  const applyNewGraph = useCallback((nextGraph: RepoGraph, focusNodeId?: string) => {
     setGraph(nextGraph)
-    setSelectedNodeId(null)
+    setSelectedNodeId(focusNodeId && nextGraph.nodeMap[focusNodeId] ? focusNodeId : null)
     setHoveredNodeId(null)
     setPathTargetId(null)
     setLanguageFilter(null)
     setFolderFilter(null)
+    setBrokenEdgeIds(new Set())
+    setRemovedNodeIds(new Set())
+    setHistoryOpen(false)
+    setIsPlayingHistory(false)
+    const initialEpochs = buildLocalCommitEpochs(nextGraph)
+    setEpochs(initialEpochs)
+    setEpochIndex(Math.max(0, initialEpochs.length - 1))
     setErrorMessage(null)
     const spread = Math.max(46, Math.min(115, 28 + Math.sqrt(nextGraph.nodes.length) * 4.5))
     setTeleportTarget({
@@ -109,7 +166,7 @@ export default function App() {
   )
 
   const handleLoadGitHub = useCallback(
-    async (url: string) => {
+    async (url: string, focusId?: string) => {
       abortRef.current?.abort()
       const controller = new AbortController()
       abortRef.current = controller
@@ -121,7 +178,7 @@ export default function App() {
           signal: controller.signal,
           onProgress: setProgress,
         })
-        applyNewGraph(loaded)
+        applyNewGraph(loaded, focusId)
         spatialAudio.playModeShift('cosmos')
       } catch (err) {
         if ((err as Error).name !== 'AbortError') {
@@ -133,6 +190,47 @@ export default function App() {
     },
     [applyNewGraph, githubToken],
   )
+
+  // Hydrate deep-linked GitHub repository if provided in URL hash on initial boot
+  useEffect(() => {
+    if (bootRepoDoneRef.current || !initialUrl.repo) return
+    bootRepoDoneRef.current = true
+    const controller = new AbortController()
+    abortRef.current = controller
+    void loadGitHubRepo(initialUrl.repo, {
+      signal: controller.signal,
+      onProgress: setProgress,
+    })
+      .then((loaded) => {
+        applyNewGraph(loaded, initialUrl.focus)
+      })
+      .catch((err: unknown) => {
+        if ((err as Error).name !== 'AbortError') {
+          setErrorMessage((err as Error).message || 'Failed to load repository.')
+        }
+      })
+      .finally(() => {
+        setProgress(null)
+      })
+    return () => controller.abort()
+  }, [initialUrl, applyNewGraph])
+
+  // Keep shareable URL hash synced cleanly
+  useEffect(() => {
+    const repoIdentifier =
+      graph.meta.source === 'github' && graph.meta.owner
+        ? `${graph.meta.owner}/${graph.meta.name}`
+        : undefined
+    const nextHash = serializeUrlHashState({
+      repo: repoIdentifier,
+      mode: xRayMode,
+      layout: layoutMode,
+      focus: selectedNodeId,
+    })
+    if (window.location.hash !== nextHash) {
+      window.history.replaceState(null, '', nextHash || window.location.pathname + window.location.search)
+    }
+  }, [graph.meta.source, graph.meta.owner, graph.meta.name, xRayMode, layoutMode, selectedNodeId])
 
   const handlePickLocalFolder = useCallback(async () => {
     setErrorMessage(null)
@@ -174,6 +272,82 @@ export default function App() {
     })
   }, [])
 
+  const handleToggleHistory = useCallback(() => {
+    setHistoryOpen((prev) => {
+      const opening = !prev
+      if (opening) {
+        setPathTargetId(null)
+        const baseEpochs = buildLocalCommitEpochs(graph)
+        setEpochs(baseEpochs)
+        setEpochIndex(0)
+        setIsPlayingHistory(true)
+        if (graph.meta.source === 'github') {
+          setLoadingHistory(true)
+          void fetchGitHubCommitEpochs(graph, { token: githubToken })
+            .then((ghEpochs) => {
+              setEpochs(ghEpochs)
+              setEpochIndex(0)
+            })
+            .finally(() => setLoadingHistory(false))
+        }
+      } else {
+        setIsPlayingHistory(false)
+      }
+      return opening
+    })
+  }, [graph, githubToken])
+
+  // Auto-advance commit timeline playback when Time-Travel is playing
+  useEffect(() => {
+    if (!historyOpen || !isPlayingHistory || epochs.length <= 1) return
+    const timer = window.setInterval(() => {
+      setEpochIndex((curr) => {
+        if (curr >= epochs.length - 1) {
+          setIsPlayingHistory(false)
+          return curr
+        }
+        return curr + 1
+      })
+    }, 1450)
+    return () => window.clearInterval(timer)
+  }, [historyOpen, isPlayingHistory, epochs.length])
+
+  const handleTuningChange = useCallback(
+    (patch: Partial<VisualTuning>) => {
+      setTuning((prev) => {
+        const next = { ...prev, ...patch }
+        if (patch.clusterSpread !== undefined && Math.abs(patch.clusterSpread - prev.clusterSpread) > 0.01) {
+          setGraph((curr) => recomputeGraphLayout(curr, next.clusterSpread))
+        }
+        return next
+      })
+    },
+    [],
+  )
+
+  const handleResetTuning = useCallback(() => {
+    setTuning(DEFAULT_TUNING)
+    setGraph((curr) => recomputeGraphLayout(curr, DEFAULT_TUNING.clusterSpread))
+  }, [])
+
+  const handleToggleBreakEdge = useCallback((edgeId: string) => {
+    setBrokenEdgeIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(edgeId)) next.delete(edgeId)
+      else next.add(edgeId)
+      return next
+    })
+  }, [])
+
+  const handleToggleRemoveNode = useCallback((nodeId: string) => {
+    setRemovedNodeIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(nodeId)) next.delete(nodeId)
+      else next.add(nodeId)
+      return next
+    })
+  }, [])
+
   const handleToggleMute = useCallback(() => {
     setMuted((prev) => {
       const next = !prev
@@ -203,6 +377,10 @@ export default function App() {
     URL.revokeObjectURL(url)
   }, [graph])
 
+  const handleCopyShareLink = useCallback(() => {
+    void navigator.clipboard?.writeText(window.location.href).catch(() => {})
+  }, [])
+
   // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -217,7 +395,10 @@ export default function App() {
         setSearchOpen(true)
       } else if (e.key === 'Escape') {
         if (searchOpen) setSearchOpen(false)
-        else if (pathTargetId) setPathTargetId(null)
+        else if (historyOpen) {
+          setHistoryOpen(false)
+          setIsPlayingHistory(false)
+        } else if (pathTargetId) setPathTargetId(null)
         else if (selectedNodeId) setSelectedNodeId(null)
       } else if (!isTyping && !searchOpen) {
         if (e.key === '1') handleModeChange('cosmos')
@@ -225,6 +406,7 @@ export default function App() {
         else if (e.key === '3') handleModeChange('complexity')
         else if (e.key === '4') handleModeChange('health')
         else if (e.key.toLowerCase() === 'v') handleToggleLayout()
+        else if (e.key.toLowerCase() === 't') handleToggleHistory()
         else if (e.key.toLowerCase() === 'l') setShowLabels((v) => !v)
         else if (e.code === 'Space') {
           e.preventDefault()
@@ -234,7 +416,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [searchOpen, pathTargetId, selectedNodeId, handleModeChange, handleToggleLayout])
+  }, [searchOpen, historyOpen, pathTargetId, selectedNodeId, handleModeChange, handleToggleLayout, handleToggleHistory])
 
   // Global window drag-and-drop for local project folders
   useEffect(() => {
@@ -319,6 +501,9 @@ export default function App() {
           hoveredNodeId={hoveredNodeId}
           blastRadius={blastRadius}
           pathTrace={pathTrace}
+          simulation={simulation}
+          activeCommit={activeCommit}
+          tuning={tuning}
           languageFilter={languageFilter}
           folderFilter={folderFilter}
           autoOrbit={autoOrbit}
@@ -342,8 +527,11 @@ export default function App() {
           muted={muted}
           loading={Boolean(progress)}
           githubToken={githubToken}
+          tuning={tuning}
           onTokenChange={setGithubToken}
-          onLoadGitHub={handleLoadGitHub}
+          onTuningChange={handleTuningChange}
+          onResetTuning={handleResetTuning}
+          onLoadGitHub={(url) => void handleLoadGitHub(url)}
           onLoadSample={() => {
             applyNewGraph(buildSampleCosmosGraph())
             spatialAudio.playModeShift('cosmos')
@@ -360,6 +548,7 @@ export default function App() {
           onToggleMute={handleToggleMute}
           onExportPng={() => setSnapshotNonce((n) => n + 1)}
           onExportReport={handleExportReport}
+          onCopyShareLink={handleCopyShareLink}
         />
 
         <LanguageLegend
@@ -385,12 +574,29 @@ export default function App() {
           blastRadius={blastRadius}
           pathTrace={pathTrace}
           diagnostics={graph.diagnostics}
+          simulation={simulation}
+          historyOpen={historyOpen}
+          epochs={epochs}
+          epochIndex={epochIndex}
+          isPlayingHistory={isPlayingHistory}
+          loadingHistory={loadingHistory}
           hotspots={graph.hotspots}
           topHubNode={topHubNode}
           onChangeMode={handleModeChange}
           onToggleLayout={handleToggleLayout}
+          onToggleHistory={handleToggleHistory}
+          onSelectEpoch={(idx) => {
+            setIsPlayingHistory(false)
+            setEpochIndex(idx)
+          }}
+          onTogglePlayHistory={() => setIsPlayingHistory((p) => !p)}
           onTeleportToNode={teleportToNode}
           onClearPathTrace={() => setPathTargetId(null)}
+          onBreakEdge={handleToggleBreakEdge}
+          onResetSimulation={() => {
+            setBrokenEdgeIds(new Set())
+            setRemovedNodeIds(new Set())
+          }}
           onExportReport={handleExportReport}
         />
 
@@ -398,6 +604,7 @@ export default function App() {
           node={selectedNode}
           allNodes={graph.nodes}
           blastRadius={blastRadius}
+          simulation={simulation}
           xRayMode={xRayMode}
           onClose={() => {
             setPathTargetId(null)
@@ -413,6 +620,8 @@ export default function App() {
             setPathTargetId(targetId)
             spatialAudio.playTeleport()
           }}
+          onToggleRemoveNodeSim={handleToggleRemoveNode}
+          onToggleBreakEdgeSim={handleToggleBreakEdge}
         />
 
         <SearchTeleportModal
