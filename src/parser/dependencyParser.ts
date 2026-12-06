@@ -482,14 +482,26 @@ export function buildRepoGraph(rawFiles: RawRepoFile[], meta: RepoMetadata): Rep
   }
 }
 
-export function computeBlastRadius(graph: RepoGraph, rootId: string): BlastRadiusResult {
+export interface BlastRadiusOptions {
+  brokenEdgeIds?: Set<string>
+  removedNodeIds?: Set<string>
+}
+
+export function computeBlastRadius(
+  graph: RepoGraph,
+  rootId: string,
+  options?: BlastRadiusOptions,
+): BlastRadiusResult {
   const downstream = new Map<string, number>()
   const upstream = new Map<string, number>()
   const downstreamEdges = new Set<string>()
   const upstreamEdges = new Set<string>()
 
+  const broken = options?.brokenEdgeIds
+  const removed = options?.removedNodeIds
+
   const root = graph.nodeMap[rootId]
-  if (!root) {
+  if (!root || removed?.has(rootId)) {
     return {
       rootId,
       downstream,
@@ -507,7 +519,10 @@ export function computeBlastRadius(graph: RepoGraph, rootId: string): BlastRadiu
     const node = graph.nodeMap[curr.id]
     if (!node) continue
     for (const dependentId of node.importedBy) {
-      downstreamEdges.add(`${dependentId}->${curr.id}`)
+      if (removed?.has(dependentId)) continue
+      const edgeId = `${dependentId}->${curr.id}`
+      if (broken?.has(edgeId)) continue
+      downstreamEdges.add(edgeId)
       if (!downVisited.has(dependentId)) {
         downVisited.add(dependentId)
         downstream.set(dependentId, curr.depth + 1)
@@ -523,7 +538,10 @@ export function computeBlastRadius(graph: RepoGraph, rootId: string): BlastRadiu
     const node = graph.nodeMap[curr.id]
     if (!node) continue
     for (const depId of node.imports) {
-      upstreamEdges.add(`${curr.id}->${depId}`)
+      if (removed?.has(depId)) continue
+      const edgeId = `${curr.id}->${depId}`
+      if (broken?.has(edgeId)) continue
+      upstreamEdges.add(edgeId)
       if (!upVisited.has(depId)) {
         upVisited.add(depId)
         upstream.set(depId, curr.depth + 1)
@@ -532,12 +550,13 @@ export function computeBlastRadius(graph: RepoGraph, rootId: string): BlastRadiu
     }
   }
 
+  const activeTotal = Math.max(1, graph.nodes.length - (removed?.size ?? 0) - 1)
   return {
     rootId,
     downstream,
     upstream,
     downstreamEdges,
     upstreamEdges,
-    impactRatio: graph.nodes.length > 1 ? downstream.size / (graph.nodes.length - 1) : 0,
+    impactRatio: graph.nodes.length > 1 ? downstream.size / activeTotal : 0,
   }
 }

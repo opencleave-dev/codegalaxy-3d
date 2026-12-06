@@ -2,6 +2,17 @@
 
 All notable changes to **CodeGalaxy 3D** are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [3.1.0] - 2026-12-06
+
+### Added
+- **Simulation-Aware Blast Radius**: Virtually severing edges (`Scissors`) or extracting files (`Extract`) now dynamically shrinks `computeBlastRadius` in real time across the 3D cosmos and telemetry bar.
+- **Global Simulation Pill**: Displays an active floating teal simulation bar (`Simulating: N severed edge(s) · +pts · Reset`) across every X-Ray mode when refactoring is active.
+- **Find-in-File Code Drawer Search**: Added inline code search inside `CodePreviewDrawer` with match counting, `Enter`/`Shift+Enter` jumping, line highlighting, and smooth `scrollIntoView`.
+- **Self-Galaxy Deep-Linking (`#repo=self`)**: Share links generated while inspecting `CodeGalaxy 3D (Live Self)` automatically restore the self-inspected codebase on boot.
+
+### Fixed
+- **Time-Travel Folder Nebulae**: Folder nebulae and badges in `FolderNebulae.tsx` now stay hidden until at least one member file exists in the active commit epoch and display epoch-accurate visible file counts; pointer events and orbital selection rings also ignore unborn future nodes.
+
 ## [3.0.0] - 2026-12-06
 
 ### Added

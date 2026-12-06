@@ -297,8 +297,10 @@ export function GalaxyCanvas({
 
         <FolderNebulae
           folders={graph.folders}
+          nodes={graph.nodes}
           xRayMode={xRayMode}
           layoutMode={layoutMode}
+          activeCommit={activeCommit}
           hasSelection={Boolean(selectedNodeId)}
           hasPathTrace={Boolean(pathTrace?.found)}
         />

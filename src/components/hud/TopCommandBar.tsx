@@ -316,12 +316,12 @@ export function TopCommandBar({
         ref={rightRef}
         className="pointer-events-auto relative flex shrink-0 items-center gap-1 rounded-2xl border border-white/10 bg-slate-950/78 px-2 py-1.5 shadow-[0_8px_32px_rgba(0,0,0,0.55)] backdrop-blur-xl"
       >
-        <div className="hidden items-center gap-2 pr-1 text-[11px] text-slate-300 lg:flex">
+        <div className="hidden items-center gap-2 pr-1 text-[11px] text-slate-300 md:flex">
           <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/10 px-2 py-1 font-mono text-emerald-300 ring-1 ring-emerald-500/25">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
             {fps} FPS
           </span>
-          <span>
+          <span className="hidden lg:inline">
             <strong className="font-semibold text-white">{formatNumber(graph.nodes.length)}</strong> files
           </span>
           <span className="hidden text-slate-600 xl:inline">·</span>

@@ -565,7 +565,7 @@ export function FileNodes({
     e.stopPropagation()
     if (e.instanceId === undefined) return
     const node = nodes[e.instanceId]
-    if (!node) return
+    if (!node || (activeCommit && !activeCommit.visibleNodeIds.has(node.id))) return
     if (hoveredNodeId !== node.id) {
       document.body.style.cursor = 'pointer'
       onHoverNode(node.id)
@@ -582,21 +582,30 @@ export function FileNodes({
     e.stopPropagation()
     if (e.instanceId === undefined) return
     const node = nodes[e.instanceId]
-    if (!node) return
+    if (!node || (activeCommit && !activeCommit.visibleNodeIds.has(node.id))) return
     spatialAudio.playSelect(getPanX(node))
     onSelectNode(node.id)
   }
 
-  const selPos = selectedNode
-    ? layoutMode === 'strata'
-      ? selectedNode.strataPosition
-      : selectedNode.position
-    : null
-  const hovPos = hoveredNode
-    ? layoutMode === 'strata'
-      ? hoveredNode.strataPosition
-      : hoveredNode.position
-    : null
+  const isSelectedVisible = Boolean(
+    selectedNode && (!activeCommit || activeCommit.visibleNodeIds.has(selectedNode.id)),
+  )
+  const isHoveredVisible = Boolean(
+    hoveredNode && (!activeCommit || activeCommit.visibleNodeIds.has(hoveredNode.id)),
+  )
+
+  const selPos =
+    isSelectedVisible && selectedNode
+      ? layoutMode === 'strata'
+        ? selectedNode.strataPosition
+        : selectedNode.position
+      : null
+  const hovPos =
+    isHoveredVisible && hoveredNode
+      ? layoutMode === 'strata'
+        ? hoveredNode.strataPosition
+        : hoveredNode.position
+      : null
 
   return (
     <group>

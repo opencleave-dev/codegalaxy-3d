@@ -1,6 +1,20 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { Box, Check, Copy, Crosshair, FlaskConical, GitFork, Radar, Route, Scissors, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import {
+  Box,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Crosshair,
+  FlaskConical,
+  GitFork,
+  Radar,
+  Route,
+  Scissors,
+  Search,
+  X,
+} from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ArchitecturalRole, BlastRadiusResult, FileNode, RefactorSimulation, XRayMode } from '../../types/galaxy'
 import { formatBytes, formatNumber, getComplexityLabel } from '../../utils/format'
 import { highlightCode } from '../../utils/highlighter'
@@ -46,17 +60,43 @@ export function CodePreviewDrawer({
   const [copied, setCopied] = useState(false)
   const [tracePickerOpen, setTracePickerOpen] = useState(false)
   const [traceQuery, setTraceQuery] = useState('')
+  const [findOpen, setFindOpen] = useState(false)
+  const [findQuery, setFindQuery] = useState('')
+  const [findCursor, setFindCursor] = useState(0)
+  const lineRefs = useRef<Map<number, HTMLTableRowElement>>(new Map())
 
-  const highlightedLines = useMemo(() => {
-    if (!node) return []
+  const { highlightedLines, rawLines } = useMemo(() => {
+    if (!node) return { highlightedLines: [], rawLines: [] }
     const truncated =
       node.content.length > MAX_RENDERED_CHARS
         ? `${node.content.slice(0, MAX_RENDERED_CHARS)}\n\n// ... preview truncated at 48KB for instant rendering ...`
         : node.content
 
     const html = highlightCode(truncated, node.hlLang)
-    return html.split(/\r?\n/)
+    return {
+      highlightedLines: html.split(/\r?\n/),
+      rawLines: truncated.split(/\r?\n/),
+    }
   }, [node])
+
+  const matchLineIndices = useMemo(() => {
+    const q = findQuery.trim().toLowerCase()
+    if (!findOpen || !q) return []
+    const hits: number[] = []
+    for (let i = 0; i < rawLines.length; i++) {
+      if (rawLines[i].toLowerCase().includes(q)) hits.push(i)
+    }
+    return hits
+  }, [findOpen, findQuery, rawLines])
+
+  const activeMatchLine =
+    matchLineIndices.length > 0 ? matchLineIndices[findCursor % matchLineIndices.length] : -1
+
+  useEffect(() => {
+    if (activeMatchLine < 0) return
+    const row = lineRefs.current.get(activeMatchLine)
+    row?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [activeMatchLine])
 
   const cascadeDependents = useMemo(() => {
     if (!blastRadius) return []
@@ -119,6 +159,23 @@ export function CodePreviewDrawer({
             </div>
 
             <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setFindOpen((v) => !v)
+                  setFindQuery('')
+                  setFindCursor(0)
+                }}
+                aria-pressed={findOpen}
+                title="Find in file"
+                className={`rounded-lg border p-1.5 transition ${
+                  findOpen
+                    ? 'border-cyan-400/50 bg-cyan-500/20 text-cyan-200'
+                    : 'border-white/10 bg-slate-900/80 text-slate-300 hover:border-cyan-400/50 hover:text-cyan-300'
+                }`}
+              >
+                <Search className="h-3.5 w-3.5" />
+              </button>
               <button
                 type="button"
                 onClick={() => onTeleportToNode(node.id)}
@@ -366,21 +423,98 @@ export function CodePreviewDrawer({
             </div>
           )}
 
+          {/* Inline Find-in-File Search Bar */}
+          {findOpen && (
+            <div className="flex items-center gap-2 border-b border-white/10 bg-slate-900/85 px-4 py-2 text-[11px]">
+              <Search className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
+              <input
+                type="text"
+                autoFocus
+                value={findQuery}
+                onChange={(e) => {
+                  setFindQuery(e.target.value)
+                  setFindCursor(0)
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.stopPropagation()
+                    setFindOpen(false)
+                  } else if (e.key === 'Enter' && matchLineIndices.length > 0) {
+                    e.preventDefault()
+                    setFindCursor((c) => (c + (e.shiftKey ? matchLineIndices.length - 1 : 1)) % matchLineIndices.length)
+                  }
+                }}
+                placeholder="Find symbol or text in file..."
+                className="w-full bg-transparent font-mono text-slate-100 placeholder-slate-500 outline-none"
+              />
+              <span className="shrink-0 font-mono text-[10px] text-slate-400">
+                {matchLineIndices.length > 0
+                  ? `${(findCursor % matchLineIndices.length) + 1}/${matchLineIndices.length}`
+                  : findQuery
+                    ? '0/0'
+                    : ''}
+              </span>
+              <button
+                type="button"
+                disabled={matchLineIndices.length === 0}
+                onClick={() =>
+                  setFindCursor((c) => (c + matchLineIndices.length - 1) % matchLineIndices.length)
+                }
+                aria-label="Previous match"
+                className="rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-30"
+              >
+                <ChevronUp className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                disabled={matchLineIndices.length === 0}
+                onClick={() => setFindCursor((c) => (c + 1) % matchLineIndices.length)}
+                aria-label="Next match"
+                className="rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-30"
+              >
+                <ChevronDown className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
           {/* Syntax Highlighted Live Code */}
           <div className="flex-1 overflow-auto bg-[#050914]/90 font-mono text-[12px] leading-relaxed">
             <table className="w-full border-collapse">
               <tbody>
-                {highlightedLines.map((lineHtml, idx) => (
-                  <tr key={idx} className="hover:bg-white/[0.03]">
-                    <td className="w-11 select-none border-r border-white/5 px-2.5 py-0.5 text-right text-[11px] text-slate-600">
-                      {idx + 1}
-                    </td>
-                    <td
-                      className="hljs whitespace-pre px-3 py-0.5"
-                      dangerouslySetInnerHTML={{ __html: lineHtml || ' ' }}
-                    />
-                  </tr>
-                ))}
+                {highlightedLines.map((lineHtml, idx) => {
+                  const isActiveMatch = idx === activeMatchLine
+                  const isAnyMatch = matchLineIndices.includes(idx)
+                  return (
+                    <tr
+                      key={idx}
+                      ref={(el) => {
+                        if (el) lineRefs.current.set(idx, el)
+                        else lineRefs.current.delete(idx)
+                      }}
+                      className={
+                        isActiveMatch
+                          ? 'bg-cyan-500/20'
+                          : isAnyMatch
+                            ? 'bg-amber-500/10'
+                            : 'hover:bg-white/[0.03]'
+                      }
+                    >
+                      <td
+                        className={`w-11 select-none border-r px-2.5 py-0.5 text-right text-[11px] ${
+                          isActiveMatch
+                            ? 'border-cyan-400 text-cyan-300 font-semibold'
+                            : 'border-white/5 text-slate-600'
+                        }`}
+                      >
+                        {idx + 1}
+                      </td>
+                      <td
+                        className="hljs whitespace-pre px-3 py-0.5"
+                        dangerouslySetInnerHTML={{ __html: lineHtml || ' ' }}
+                      />
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           </div>

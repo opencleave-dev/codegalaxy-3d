@@ -40,11 +40,14 @@ const DEFAULT_TUNING: VisualTuning = {
 export default function App() {
   const initialUrl = useMemo(() => parseUrlHashState(window.location.hash), [])
 
-  const [graph, setGraph] = useState<RepoGraph>(() => buildSampleCosmosGraph())
+  const [graph, setGraph] = useState<RepoGraph>(() => {
+    if (initialUrl.repo === 'self') return buildSelfGalaxyGraph()
+    return buildSampleCosmosGraph()
+  })
   const [xRayMode, setXRayMode] = useState<XRayMode>(() => initialUrl.mode ?? 'cosmos')
   const [layoutMode, setLayoutMode] = useState<LayoutMode>(() => initialUrl.layout ?? 'cosmos')
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(() =>
-    initialUrl.repo ? null : initialUrl.focus ?? null,
+    initialUrl.repo && initialUrl.repo !== 'self' ? null : initialUrl.focus ?? null,
   )
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null)
   const [pathTargetId, setPathTargetId] = useState<string | null>(null)
@@ -57,7 +60,7 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false)
   const [isDragging, setIsDragging] = useState(false)
   const [progress, setProgress] = useState<LoadProgress | null>(() =>
-    initialUrl.repo
+    initialUrl.repo && initialUrl.repo !== 'self'
       ? { phase: 'tree', message: `Connecting to ${initialUrl.repo}...`, current: 0, total: 1 }
       : null,
   )
@@ -90,8 +93,11 @@ export default function App() {
 
   const blastRadius = useMemo(() => {
     if (!selectedNodeId) return null
-    return computeBlastRadius(graph, selectedNodeId)
-  }, [graph, selectedNodeId])
+    return computeBlastRadius(graph, selectedNodeId, {
+      brokenEdgeIds,
+      removedNodeIds,
+    })
+  }, [graph, selectedNodeId, brokenEdgeIds, removedNodeIds])
 
   const pathTrace = useMemo<DependencyPathResult | null>(() => {
     if (!selectedNodeId || !pathTargetId) return null
@@ -193,7 +199,7 @@ export default function App() {
 
   // Hydrate deep-linked GitHub repository if provided in URL hash on initial boot
   useEffect(() => {
-    if (bootRepoDoneRef.current || !initialUrl.repo) return
+    if (bootRepoDoneRef.current || !initialUrl.repo || initialUrl.repo === 'self') return
     bootRepoDoneRef.current = true
     const controller = new AbortController()
     abortRef.current = controller
@@ -218,9 +224,11 @@ export default function App() {
   // Keep shareable URL hash synced cleanly
   useEffect(() => {
     const repoIdentifier =
-      graph.meta.source === 'github' && graph.meta.owner
-        ? `${graph.meta.owner}/${graph.meta.name}`
-        : undefined
+      graph.meta.source === 'self'
+        ? 'self'
+        : graph.meta.source === 'github' && graph.meta.owner
+          ? `${graph.meta.owner}/${graph.meta.name}`
+          : undefined
     const nextHash = serializeUrlHashState({
       repo: repoIdentifier,
       mode: xRayMode,

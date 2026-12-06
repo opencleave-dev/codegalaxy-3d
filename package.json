@@ -1,7 +1,7 @@
 {
   "name": "codegalaxy-3d",
   "private": false,
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Interactive 3D codebase and architecture visualizer powered by Three.js, React Three Fiber, custom GLSL shaders, and Developer X-Ray modes.",
   "license": "MIT",
   "author": "OpenCleave <opencleave-dev@users.noreply.github.com>",

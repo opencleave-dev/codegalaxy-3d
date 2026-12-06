@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { buildSampleCosmosGraph } from '../src/data/sampleCodebases'
 import { recomputeGraphLayout } from '../src/engine/forceLayout'
-import { buildLocalCommitEpochs } from '../src/parser/commitHistoryLoader'
+import { buildLocalCommitEpochs, fetchGitHubCommitEpochs } from '../src/parser/commitHistoryLoader'
+import { computeBlastRadius } from '../src/parser/dependencyParser'
 import { runRefactorSimulation } from '../src/parser/refactorSimulator'
 import { parseUrlHashState, serializeUrlHashState } from '../src/utils/urlState'
 
@@ -78,5 +79,26 @@ describe('V3 refactorSimulator, commitHistory, layout tuning & urlState', () => 
     })
 
     expect(parseUrlHashState('#mode=invalid&layout=bogus')).toEqual({})
+    expect(parseUrlHashState('#repo=self&mode=blast')).toEqual({ repo: 'self', mode: 'blast' })
+  })
+
+  it('recomputes Blast Radius accurately when edges or modules are virtually severed', async () => {
+    const graph = buildSampleCosmosGraph()
+    const baseBlast = computeBlastRadius(graph, 'src/core/EventBus.ts')
+    expect(baseBlast.downstream.size).toBeGreaterThan(5)
+
+    // Sever ConfigStore -> EventBus and extract PipelineOrchestrator
+    const simBlast = computeBlastRadius(graph, 'src/core/EventBus.ts', {
+      brokenEdgeIds: new Set(['src/core/ConfigStore.ts->src/core/EventBus.ts']),
+      removedNodeIds: new Set(['src/renderer/PipelineOrchestrator.ts']),
+    })
+
+    expect(simBlast.downstream.size).toBeLessThan(baseBlast.downstream.size)
+    expect(simBlast.downstream.has('src/renderer/PipelineOrchestrator.ts')).toBe(false)
+
+    // Non-GitHub graph gracefully resolves fallback epochs via fetchGitHubCommitEpochs
+    const fallbackEpochs = await fetchGitHubCommitEpochs(graph)
+    expect(fallbackEpochs.length).toBe(5)
+    expect(fallbackEpochs[0].isRealGitHub).toBe(false)
   })
 })

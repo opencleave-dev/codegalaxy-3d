@@ -132,6 +132,37 @@ export function XRayDock({
         hasDrawer ? 'hidden md:flex md:pr-[410px] lg:pr-[500px]' : 'flex'
       }`}
     >
+      {/* Global Active Simulation Indicator when outside Audit popover */}
+      <AnimatePresence>
+        {simulation.active && !(xRayMode === 'health' && auditOpen) && !historyOpen && (
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 8 }}
+            className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 rounded-xl border border-teal-400/40 bg-slate-950/90 px-3 py-1.5 text-[11px] text-teal-200 shadow-lg backdrop-blur-xl"
+          >
+            <FlaskConical className="h-3.5 w-3.5 text-teal-300" />
+            <span>
+              <strong>Simulating:</strong>{' '}
+              {simulation.brokenEdgeIds.size > 0 && `${simulation.brokenEdgeIds.size} severed edge(s)`}
+              {simulation.brokenEdgeIds.size > 0 && simulation.removedNodeIds.size > 0 && ' · '}
+              {simulation.removedNodeIds.size > 0 && `${simulation.removedNodeIds.size} extracted file(s)`}
+            </span>
+            <span className="rounded bg-teal-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold">
+              {simulation.healthDelta >= 0 ? `+${simulation.healthDelta}` : simulation.healthDelta} pts
+            </span>
+            <button
+              type="button"
+              onClick={onResetSimulation}
+              className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-slate-900 px-2 py-0.5 text-[10px] font-medium text-slate-200 hover:bg-white/10"
+            >
+              <RotateCcw className="h-2.5 w-2.5" />
+              Reset
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Expanded Health Audit & V3 What-If Refactor Simulator Popover */}
       <AnimatePresence>
         {xRayMode === 'health' && auditOpen && !historyOpen && (

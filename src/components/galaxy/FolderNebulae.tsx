@@ -2,12 +2,14 @@ import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { createNebulaShellMaterial } from '../../shaders/fresnelRimShader'
-import type { FolderNebula, LayoutMode, XRayMode } from '../../types/galaxy'
+import type { CommitEpoch, FileNode, FolderNebula, LayoutMode, XRayMode } from '../../types/galaxy'
 
 interface FolderNebulaeProps {
   folders: FolderNebula[]
+  nodes: FileNode[]
   xRayMode: XRayMode
   layoutMode: LayoutMode
+  activeCommit: CommitEpoch | null
   hasSelection: boolean
   hasPathTrace: boolean
 }
@@ -56,11 +58,12 @@ function createFolderLabelTexture(label: string, colorHex: string, fileCount: nu
 
 interface SingleNebulaProps {
   folder: FolderNebula
+  visibleCount: number
   showLabel: boolean
   dimmed: boolean
 }
 
-function SingleNebula({ folder, showLabel, dimmed }: SingleNebulaProps) {
+function SingleNebula({ folder, visibleCount, showLabel, dimmed }: SingleNebulaProps) {
   const shellMeshRef = useRef<THREE.Mesh>(null)
   const ringObjRef = useRef<THREE.LineLoop>(null)
 
@@ -89,8 +92,8 @@ function SingleNebula({ folder, showLabel, dimmed }: SingleNebulaProps) {
   )
 
   const labelTexture = useMemo(
-    () => (showLabel ? createFolderLabelTexture(folder.name, folder.color, folder.fileCount) : null),
-    [folder.fileCount, folder.name, folder.color, showLabel],
+    () => (showLabel ? createFolderLabelTexture(folder.name, folder.color, visibleCount) : null),
+    [visibleCount, folder.name, folder.color, showLabel],
   )
 
   useEffect(() => {
@@ -123,7 +126,7 @@ function SingleNebula({ folder, showLabel, dimmed }: SingleNebulaProps) {
       <mesh ref={shellMeshRef} material={material} scale={folder.radius} renderOrder={1}>
         <sphereGeometry args={[1, 18, 14]} />
       </mesh>
-      {folder.fileCount >= 2 && (
+      {visibleCount >= 2 && (
         <lineLoop
           ref={ringObjRef}
           geometry={ringGeometry}
@@ -143,27 +146,45 @@ function SingleNebula({ folder, showLabel, dimmed }: SingleNebulaProps) {
 
 export function FolderNebulae({
   folders,
+  nodes,
   xRayMode,
   layoutMode,
+  activeCommit,
   hasSelection,
   hasPathTrace,
 }: FolderNebulaeProps) {
+  const visibleEntries = useMemo(() => {
+    if (!activeCommit) {
+      return folders.map((folder) => ({ folder, visibleCount: folder.fileCount }))
+    }
+    const countsByFolder = new Map<string, number>()
+    for (const n of nodes) {
+      if (activeCommit.visibleNodeIds.has(n.id)) {
+        countsByFolder.set(n.folder, (countsByFolder.get(n.folder) ?? 0) + 1)
+      }
+    }
+    return folders
+      .filter((f) => (countsByFolder.get(f.id) ?? 0) > 0)
+      .map((folder) => ({ folder, visibleCount: countsByFolder.get(folder.id) ?? 0 }))
+  }, [folders, nodes, activeCommit])
+
   const topLabelIds = useMemo(() => {
-    const sorted = [...folders]
-      .filter((f) => f.fileCount >= 2 || folders.length <= 10)
-      .sort((a, b) => b.fileCount - a.fileCount || b.totalLoc - a.totalLoc)
+    const sorted = [...visibleEntries]
+      .filter((entry) => entry.visibleCount >= 2 || visibleEntries.length <= 10)
+      .sort((a, b) => b.visibleCount - a.visibleCount || b.folder.totalLoc - a.folder.totalLoc)
       .slice(0, 12)
-    return new Set(sorted.map((f) => f.id))
-  }, [folders])
+    return new Set(sorted.map((entry) => entry.folder.id))
+  }, [visibleEntries])
 
   const dimmed = layoutMode === 'strata' || hasPathTrace || (xRayMode === 'blast' && hasSelection)
 
   return (
     <group>
-      {folders.map((folder) => (
+      {visibleEntries.map(({ folder, visibleCount }) => (
         <SingleNebula
           key={folder.id}
           folder={folder}
+          visibleCount={visibleCount}
           showLabel={topLabelIds.has(folder.id)}
           dimmed={dimmed}
         />
